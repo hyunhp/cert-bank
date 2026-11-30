@@ -288,7 +288,7 @@ function injectStyles() {
 .mk .morehint[hidden]{display:none}
 .mk .nav::before{content:"";position:absolute;left:0;right:0;bottom:100%;height:18px;pointer-events:none;background:linear-gradient(to bottom,transparent,var(--bg));opacity:0;transition:opacity .15s}
 .mk .nav.more::before{opacity:1}
-.mk .nav .btn:first-child{justify-self:start}
+.mk .nav [data-act="prev"]{justify-self:start}
 .mk .nav .btn:last-child{justify-self:end}
 .mk .nav .flag{margin-left:0;padding:6px 12px;font-size:.85rem;font-weight:600;border-radius:9px}
 .mk .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:6px;margin:10px 0}
