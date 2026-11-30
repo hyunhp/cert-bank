@@ -8,6 +8,11 @@ The prose is edited in the source files themselves (cert-bank owns its copies).
 """
 import html, re, urllib.parse
 
+def nw(code):
+    """An exam code that never breaks at its hyphen."""
+    return f'<span style="white-space:nowrap">{code}</span>'
+
+
 KINDS = {"en": [("guide-", "Study guides"), ("compare-", "Comparisons"), ("mistakes-", "Common mistakes")],
          "ko": [("guide-", "학습 가이드"), ("compare-", "개념 비교"), ("mistakes-", "자주 하는 실수")]}
 TXT = {
@@ -86,15 +91,15 @@ class Guides:
         for code in exams:
             n = self.bank_count(code)
             days = self.study_days(code)
-            parts = [f'<a href="{up}exams/{code.lower()}/">{t["page"].format(code=code)}</a>',
-                     f'<a href="{up}#exam={code}">{t["all"].format(code=code, n=n)}</a>',
+            parts = [f'<a href="{up}exams/{code.lower()}/">{t["page"].format(code=nw(code))}</a>',
+                     f'<a href="{up}#exam={code}">{t["all"].format(code=nw(code), n=n)}</a>',
                      f'<a href="{up}#mock={code}">{t["mock"]}</a>']
             if days:
                 parts.append(f'<a href="{up}study.html#exam={code}">{t["plan"].format(days=days)}</a>')
-            out.append("<li>" + " · ".join(parts) + "</li>")
-            doms = " · ".join(f'<a href="{up}#exam={code}&amp;d={d["code"]}">{html.escape(d["name"])}</a>'
-                              for d in self.specs[code]["domains"])
-            out.append(f"<li>{t['by_dom']}{' (' + code + ')' if len(exams) > 1 else ''}: {doms}</li>")
+            out.extend(f"<li>{a}</li>" for a in parts)  # one link per line: a chain of links wraps badly on phones
+            doms = "".join(f'<li><a href="{up}#exam={code}&amp;d={d["code"]}">{html.escape(d["name"])}</a></li>'
+                           for d in self.specs[code]["domains"])
+            out.append(f"<li>{t['by_dom']}{' (' + nw(code) + ')' if len(exams) > 1 else ''}:<ul>{doms}</ul></li>")
         return out
 
     def render_body(self, g, lang, up):

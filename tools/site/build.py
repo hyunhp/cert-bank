@@ -237,7 +237,7 @@ def hub(code, name, vendor_name, spec, tasks, briefs, changes, successor, predec
     if guides:
         b.append("<h2>Guides for this exam</h2><ul class=\"guides\">" + "".join(
             f'<li><a href="{up}guides/{g["slug"]}/">{esc(g["lang"]["en"]["title"])}</a>'
-            + (f' · <a href="{up}ko/guides/{g["slug"]}/" hreflang="ko" lang="ko">한국어</a>' if "ko" in g["lang"] else "")
+            + (f'&nbsp;·&nbsp;<a href="{up}ko/guides/{g["slug"]}/" hreflang="ko" lang="ko">한국어</a>' if "ko" in g["lang"] else "")
             + "</li>" for g in guides) + "</ul>")
 
     # format
@@ -307,7 +307,7 @@ def hub(code, name, vendor_name, spec, tasks, briefs, changes, successor, predec
 
     b.append("<h2>About these questions</h2><p>Every question is original, written from the public exam guide and checked "
              "against the vendor's own documentation. None comes from a real exam. Each one has an explanation of why the "
-             f'answer is right and why the other options are wrong. <a href="{up}about.html#how">How the questions are written</a>.</p>')
+             f'answer is right and why the other options are wrong. <a href="{up}about.html#how">How the questions are&nbsp;written</a>.</p>')
     body, toc = "\n".join(b), []
     def anchor(m):
         hid = re.sub(r"[^a-z0-9]+", "-", m.group(1).lower()).strip("-")
@@ -322,7 +322,7 @@ def hub(code, name, vendor_name, spec, tasks, briefs, changes, successor, predec
 def exam_list(exams, vendors, specs):
     """(body, head): the head holds the h1, a facts strip and a jump link per vendor; the body one table per vendor."""
     live = [v for v in vendors if any(e[2] == v[0] for e in exams)]
-    total = sum(bank_facts(c)[0] for c, _, _ in exams)
+    total = len({q["id"] for c, _, _ in exams for q in load(f"data/{c}.json")})  # shared questions count once, as on the bank page
     head = ["<h1>Certification exams</h1>",
             f"<p class=\"lead\">Free, original practice questions, mock exams and day-by-day study plans for {len(exams)} "
             "cloud, data and AI certification exams. Pick an exam for its domains, weights, a study order and what the bank holds.</p>",
@@ -338,7 +338,7 @@ def exam_list(exams, vendors, specs):
             s_ = specs[code]
             lv = dict(LEVELS).get(s_.get("level"), "")
             end = f' <span class="tag end">last day {nice_date(s_["lastDay"])}</span>' if s_.get("lastDay") else ""
-            b.append(f'<tr><td class="code"><a href="{slug(code)}/">{code}</a></td><td><a href="{slug(code)}/">{esc(name)}</a>{end}</td>'
+            b.append(f'<tr><td class="code"><a href="{slug(code)}/">{code}</a></td><td><a href="{slug(code)}/">{esc(name).replace(" –", "&nbsp;–")}</a>{end}</td>'
                      f'<td>{lv}</td><td class="num">{s_["questions"]}</td><td class="num">{s_["minutes"]} min</td>'
                      f'<td class="num">{bank_facts(code)[0]:,}</td></tr>')
         b.append("</tbody></table>")
@@ -359,7 +359,7 @@ and a study order.</li>
 <li><a href="study.html">Study plans</a>: a reading, key terms and a short quiz for every day.</li>
 </ul>
 <p>Your progress (answers, bookmarks, mock exam history) stays in your own browser. Nothing is sent to a server; see the
-<a href="privacy.html">privacy page</a>.</p>
+<a href="privacy.html">privacy&nbsp;page</a>.</p>
 
 <h2 id="how">How the questions are written</h2>
 <p>The questions are written with Claude, an AI model by Anthropic, and the site is maintained by its owner. They are

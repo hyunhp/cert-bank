@@ -330,7 +330,7 @@ function injectStyles() {
 .mk .dom .top{display:flex;justify-content:space-between;align-items:flex-start;font-size:.84rem;gap:8px}
 .mk .dom .top span:last-child{white-space:nowrap;flex:none}
 .mk .practice{margin-top:10px;font-weight:600}
-.mk .dom .bar{height:7px;border-radius:4px;background:var(--surface-2);overflow:hidden;margin-top:4px}
+.mk .dom .bar{height:7px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:4px}
 .mk .dom .fill{height:100%;background:var(--accent)}
 .mk .dom.weak .fill{background:var(--bad)}
 .mk .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 12px}
@@ -586,7 +586,7 @@ async function renderSetup(extra) {
         <button class="mode${mode === "full" ? " on" : ""}" data-mode="full" type="button"><b>${setupDomain ? "Full section" : "Full exam"}</b><span>${fullN} questions · ${Math.round(timeFor(spec, fullN) / 60)} min</span></button>
         <button class="mode${mode === "short" ? " on" : ""}" data-mode="short" type="button"><b>Short practice</b><span>${shortN} questions · ${Math.round(timeFor(spec, shortN) / 60)} min</span></button>
       </div>
-      <label class="row${hardN < SHORT_N ? " off" : ""}"><input type="checkbox" id="mkHard"${setupHard ? " checked" : ""}${hardN < SHORT_N ? " disabled" : ""}> Exam-level questions only <span class="meta">(${nf(hardN)}${hardN < SHORT_N ? `, fewer than ${SHORT_N}: not available yet` : ": long scenarios, close options, Select THREE"})</span></label>
+      <label class="row${hardN < SHORT_N ? " off" : ""}"><input type="checkbox" id="mkHard"${setupHard ? " checked" : ""}${hardN < SHORT_N ? " disabled" : ""}> <span>Exam-level questions only <span class="meta">(${nf(hardN)}${hardN < SHORT_N ? `, fewer than ${SHORT_N}: not available yet` : ": long scenarios, close options, Select THREE"})</span></span></label>
       <label class="row"><input type="checkbox" id="mkTimed"${setupTimed ? " checked" : ""}> Timer (auto-submits at 0:00)</label>
       <div class="meta">Pool: ${nf(pool.length)}${setupHard ? " exam-level" : ""} questions${setupDomain ? " in this section" : ""} · ${nf(unseen)} not yet seen in mock exams · ${passMarkMeta(spec)}${setupDomain ? " (whole exam)" : ""}</div>
       ${unseen < (mode === "short" ? shortN : fullN) ? `<div class="meta" style="color:var(--amber)">Fewer unseen questions than needed, so some repeats will be included.</div>` : ""}
