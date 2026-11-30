@@ -190,6 +190,8 @@ with sync_playwright() as p:
       return c.getBoundingClientRect().bottom <= n.getBoundingClientRect().top}""")
     ok("tapping the pill shows the last choice above the bar, pill hides", last_ok and pg.eval_on_selector(".mk .morehint", "e => e.hidden"))
     pg.set_viewport_size({"width": 960, "height": 1400}); pg.wait_for_timeout(300)
+    w = pg.evaluate("[...document.querySelectorAll('.mk .nav .btn')].map(e => Math.round(e.getBoundingClientRect().width))")
+    ok("Previous and Next keep their own width (not stretched over the grid cell)", max(w) < 200, w)
     ok("no pill when every choice fits", pg.eval_on_selector(".mk .morehint", "e => e.hidden"))
     ctx.close(); b.close()
 srv.shutdown()
