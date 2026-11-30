@@ -278,6 +278,16 @@ function injectStyles() {
 /* Prev / Flag / Next stay pinned to the bottom of the screen, so a long question can be flagged without scrolling back up. */
 .mk .nav{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;margin-top:8px;position:sticky;bottom:0;z-index:14;background:var(--bg);border-top:1px solid var(--line);padding:5px 0 calc(5px + env(safe-area-inset-bottom,0px))}
 .mk .nav .btn{padding:6px 14px;font-size:.85rem}
+/* Tighter choices in the exam view so five long options fit one screen more often. */
+.mk .qcard .choices{gap:4px}
+.mk .qcard .choice{padding:6px 10px}
+/* A choice hidden under the bottom bar gets a pill above the bar ("More choices: E ↓"); a tap scrolls it into view. */
+.mk .morehint{position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);display:inline-flex;align-items:center;gap:6px;
+  font:inherit;font-size:.8rem;font-weight:600;padding:6px 14px;border-radius:999px;border:1px solid var(--accent);background:var(--accent);color:var(--on-accent);
+  box-shadow:0 2px 8px rgba(0,0,0,.18);cursor:pointer;white-space:nowrap}
+.mk .morehint[hidden]{display:none}
+.mk .nav::before{content:"";position:absolute;left:0;right:0;bottom:100%;height:18px;pointer-events:none;background:linear-gradient(to bottom,transparent,var(--bg));opacity:0;transition:opacity .15s}
+.mk .nav.more::before{opacity:1}
 .mk .nav .btn:first-child{justify-self:start}
 .mk .nav .btn:last-child{justify-self:end}
 .mk .nav .flag{margin-left:0;padding:6px 12px;font-size:.85rem;font-weight:600;border-radius:9px}
@@ -610,6 +620,31 @@ async function renderSetup(extra) {
   root.querySelector("#mkDomain").onchange = (e) => { setupDomain = e.target.value || null; renderSetup(); };
 }
 
+// Choices that sit (partly) under the sticky bottom bar or below the screen: the bar shows a pill naming them.
+function hiddenChoices() {
+  const nav = root.querySelector(".mk .nav");
+  if (!nav) return [];
+  const limit = Math.min(nav.getBoundingClientRect().top, window.innerHeight);
+  return [...root.querySelectorAll(".mk .choices .choice")].filter(c => c.getBoundingClientRect().bottom > limit + 2);
+}
+let hintRaf = 0;
+function updateHint() {
+  hintRaf = 0;
+  const btn = root.querySelector(".mk .morehint"), nav = root.querySelector(".mk .nav");
+  if (!btn || !nav) return;
+  const hid = hiddenChoices();
+  const letters = hid.map(c => (c.querySelector(".key") || {}).textContent || "").map(t => t.replace(".", "")).filter(Boolean);
+  btn.hidden = !hid.length;
+  nav.classList.toggle("more", hid.length > 0);
+  if (hid.length) btn.textContent = `More choices: ${letters.join(", ")} ↓`;
+}
+function queueHint() { if (!hintRaf) hintRaf = requestAnimationFrame(updateHint); }
+let hintBound = false;
+function watchHidden() {
+  if (!hintBound) { hintBound = true; window.addEventListener("scroll", queueHint, { passive: true }); window.addEventListener("resize", queueHint); }
+  updateHint();
+}
+
 async function renderExam() {
   const docs = await docsFor(state.exam);
   const byId = new Map(docs.map(q => [q.id, q]));
@@ -641,10 +676,11 @@ async function renderExam() {
         return `<div class="choice${picked.has(k) ? " picked" : ""}" role="button" tabindex="0" data-key="${esc(k)}"><span class="bubble"></span><span><span class="key">${LETTERS[i]}.</span> ${esc(c ? c.text : "")}</span></div>`;
       }).join("")}</div>
     </div>
-    <div class="nav"><button class="btn ghost" data-act="prev"${state.cur === 0 ? " disabled" : ""}>← Previous</button>
+    <div class="nav"><button class="morehint" type="button" data-act="more" hidden></button><button class="btn ghost" data-act="prev"${state.cur === 0 ? " disabled" : ""}>← Previous</button>
       <button class="flag${flagged ? " on" : ""}" data-act="flag" type="button" aria-pressed="${flagged}">${flagged ? "⚑ Flagged" : "⚐ Flag"}</button>
       ${state.cur < n - 1 ? `<button class="btn" data-act="next">Next →</button>` : `<button class="btn" data-act="grid">Review &amp; submit</button>`}</div>
   </div>`;
+  watchHidden();
   root.onclick = (e) => {
     const ch = e.target.closest(".choice");
     if (ch) {
@@ -658,6 +694,10 @@ async function renderExam() {
     const t = e.target.closest("[data-act]");
     if (!t || t.disabled) return;
     const act = t.dataset.act;
+    if (act === "more") {  // bring the last choice just above the bottom bar (scrollIntoView would leave it under the bar)
+      const c = hiddenChoices(), nav = root.querySelector(".mk .nav");
+      if (c.length && nav) window.scrollBy({ top: c[c.length - 1].getBoundingClientRect().bottom - Math.min(nav.getBoundingClientRect().top, window.innerHeight) + 16, behavior: "smooth" });
+      return; }
     if (act === "flag") { state.flags = flagged ? state.flags.filter(x => x !== id) : state.flags.concat(id); persist(); renderExam(); }
     else if (act === "prev") { state.cur = Math.max(0, state.cur - 1); persist(); renderExam(); window.scrollTo(0, 0); }
     else if (act === "next") { state.cur = Math.min(n - 1, state.cur + 1); persist(); renderExam(); window.scrollTo(0, 0); }
