@@ -102,7 +102,9 @@ def page(title, desc, path, body, depth, crumbs=(), lang="en", alternates=None, 
     if alternates:
         alt = "".join(f'<link rel="alternate" hreflang="{l}" href="{BASE}{p}">\n' for l, p in alternates.items())
         alt += f'<link rel="alternate" hreflang="x-default" href="{BASE}{alternates.get("en", path)}">\n'
-    img = f'<meta property="og:image" content="{esc(image)}">\n' if image else ""
+    image = image or BASE + "assets/og/site.jpg"   # share card (tools/site/make_og.py); guides bring their own cover
+    img = (f'<meta property="og:image" content="{esc(image)}">\n<meta property="og:site_name" content="{SITE}">\n'
+           '<meta name="twitter:card" content="summary_large_image">\n')
     sect = path.split("/")[1] if path.startswith("ko/") else path.split("/")[0]
     cur = lambda k: ' aria-current="page"' if sect == k else ""
     guides = f'<a href="{up}{"ko/" if lang == "ko" else ""}guides/"{cur("guides")}>{t["guides"]}</a>'
@@ -528,7 +530,8 @@ def main():
         title, desc, body, hero, toc = hub(code, name, vendor_name[vid], specs[code], tasks.get(code, {}), briefs, changes,
                                 succ.get(code), pred.get(code), gd.for_exam(code))
         path = f"exams/{slug(code)}/"
-        write(path + "index.html", page(title, desc, path, body, 2, [("Exams", "exams/")], hero=hero, toc=toc), changed, check)
+        write(path + "index.html", page(title, desc, path, body, 2, [("Exams", "exams/")], hero=hero, toc=toc,
+                                        image=f"{BASE}assets/og/{slug(code)}.jpg"), changed, check)
         urls.append(path)
     write("about.html", page(f"About {SITE}: how the practice questions are written", "What cert-bank is, how its original "
                              "practice questions are written and reviewed, and who runs it.", "about.html", split_hero(ABOUT)[0], 0, hero=split_hero(ABOUT)[1]), changed, check)
