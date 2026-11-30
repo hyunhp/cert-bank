@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Static site pages (tools/site/build.py): up to date with the data, crawlable without JavaScript, links resolve,
 sitemap lists only indexable pages, tool screens carry noindex, pages fit a phone."""
-import html.parser, os, pathlib, re, subprocess, sys, urllib.parse
+import html.parser, json, os, pathlib, re, subprocess, sys, urllib.parse
 from playwright.sync_api import sync_playwright
 sys.path.insert(0, os.path.dirname(__file__))
 from testkit import serve, Checker
@@ -12,6 +12,16 @@ C = Checker()
 
 r = subprocess.run([sys.executable, str(ROOT / "tools" / "site" / "build.py"), "--check"], capture_output=True, text=True)
 C.check("generated pages are up to date (run python3 tools/site/build.py)", r.returncode == 0, r.stdout + r.stderr)
+
+# exams/: an exam whose lastDay has passed sits in the Archive table, not under its vendor (same rule as isRetired)
+import datetime as _dt, re as _re
+_specs = json.load(open(ROOT / "data" / "exam-specs.json"))
+_page = (ROOT / "exams" / "index.html").read_text(encoding="utf-8")
+_arch = _page.split('id="archive"')[1] if 'id="archive"' in _page else ""
+for _c, _s in _specs.items():
+    if isinstance(_s, dict) and _s.get("lastDay"):
+        _gone = _s["lastDay"] < _dt.date.today().isoformat()
+        C.check(f"exams/: {_c} {'in' if _gone else 'not in'} the Archive table", (f'>{_c}</a>' in _arch) == _gone)
 
 
 class Links(html.parser.HTMLParser):

@@ -16,6 +16,7 @@ Output is deterministic (no build date), so `python3 tools/site/build.py --check
 Run `python3 tools/site/build.py` after any data change; tools/site_test.py checks it.
 """
 import html, json, os, re, sys
+from datetime import date
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from guides import Guides, KINDS, TXT  # noqa: E402
 
@@ -31,6 +32,15 @@ esc = lambda s: html.escape(str(s), quote=True)
 def load(path):
     with open(os.path.join(ROOT, path), encoding="utf-8") as f:
         return json.load(f)
+
+
+# Build date: an exam whose lastDay has passed moves to the Archive section (as isRetired in index.html does).
+# The pages therefore change the day after a lastDay; site_test's --check then asks for a rebuild.
+TODAY = os.environ.get("SITE_TODAY") or date.today().isoformat()
+
+
+def retired(spec):
+    return bool(spec.get("lastDay")) and spec["lastDay"] < TODAY
 
 
 def nice_date(d):
@@ -220,7 +230,12 @@ def hub(code, name, vendor_name, spec, tasks, briefs, changes, successor, predec
     if spec.get("update"):   # the bank's own dated note on a version change says the most
         other = successor or predecessor
         link = f' <a href="../{slug(other)}/">{other} exam page</a>.' if other else ""
-        b.append(f'<p class="notice">{esc(spec["update"])}{link}</p>')
+        gone = f"<b>Retired:</b> the last day to take {code} was {nice_date(last)}. " if last and retired(spec) else ""
+        b.append(f'<p class="notice">{gone}{esc(spec["update"])}{link}</p>')
+    elif last and retired(spec):
+        nxt = f' Its replacement is <a href="../{slug(successor)}/">{successor}</a>.' if successor else ""
+        b.append(f'<p class="notice">{code} is retired: the last day to take it was {nice_date(last)}.{nxt} '
+                 f'This page and its questions stay online for the topics they cover.</p>')
     elif last:
         nxt = f' Its replacement is <a href="../{slug(successor)}/">{successor}</a>.' if successor else ""
         b.append(f'<p class="notice">The last day to take {code} is {nice_date(last)}.{nxt} '
@@ -321,13 +336,16 @@ def hub(code, name, vendor_name, spec, tasks, briefs, changes, successor, predec
 
 def exam_list(exams, vendors, specs):
     """(body, head): the head holds the h1, a facts strip and a jump link per vendor; the body one table per vendor."""
+    # retired exams leave their vendor table for an Archive table at the end (vendor id "archive")
+    exams = [(c, n, "archive" if retired(specs[c]) else v) for c, n, v in exams]
+    vendors = list(vendors) + [("archive", "Archive")]
     live = [v for v in vendors if any(e[2] == v[0] for e in exams)]
     total = len({q["id"] for c, _, _ in exams for q in load(f"data/{c}.json")})  # shared questions count once, as on the bank page
     head = ["<h1>Certification exams</h1>",
             f"<p class=\"lead\">Free, original practice questions, mock exams and day-by-day study plans for {len(exams)} "
             "cloud, data and AI certification exams. Pick an exam for its domains, weights, a study order and what the bank holds.</p>",
             '<dl class="strip">' + f"<div><dt>Exams</dt><dd>{len(exams)}</dd></div><div><dt>Practice questions</dt><dd>{total:,}</dd></div>"
-            f"<div><dt>Vendors</dt><dd>{len(live)}</dd></div></dl>",
+            f"<div><dt>Vendors</dt><dd>{sum(v[0] != "archive" for v in live)}</dd></div></dl>",
             '<p class="jump">Jump to: ' + " · ".join(f'<a href="#{vid}">{esc(vn)}</a>' for vid, vn in live) + "</p>"]
     b = []
     for vid, vname in live:
@@ -337,7 +355,8 @@ def exam_list(exams, vendors, specs):
         for code, name, _ in mine:
             s_ = specs[code]
             lv = dict(LEVELS).get(s_.get("level"), "")
-            end = f' <span class="tag end">last day {nice_date(s_["lastDay"])}</span>' if s_.get("lastDay") else ""
+            end = (f' <span class="tag end">{"retired" if retired(s_) else "last day"} {nice_date(s_["lastDay"])}</span>'
+                   if s_.get("lastDay") else "")
             b.append(f'<tr><td class="code"><a href="{slug(code)}/">{code}</a></td><td><a href="{slug(code)}/">{esc(name).replace(" –", "&nbsp;–")}</a>{end}</td>'
                      f'<td>{lv}</td><td class="num">{s_["questions"]}</td><td class="num">{s_["minutes"]} min</td>'
                      f'<td class="num">{bank_facts(code)[0]:,}</td></tr>')
