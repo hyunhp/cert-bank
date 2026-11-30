@@ -13,6 +13,14 @@ C = Checker()
 r = subprocess.run([sys.executable, str(ROOT / "tools" / "site" / "build.py"), "--check"], capture_output=True, text=True)
 C.check("generated pages are up to date (run python3 tools/site/build.py)", r.returncode == 0, r.stdout + r.stderr)
 
+# share cards (tools/site/make_og.py): one per exam hub plus the site card
+C.check("share card for the site exists", (ROOT / "assets" / "og" / "site.jpg").exists())
+for _c in json.load(open(ROOT / "data" / "exam-specs.json")):
+    if not _c.startswith("_"):
+        C.check(f"share card for {_c} exists (run python3 tools/site/make_og.py)", (ROOT / "assets" / "og" / f"{_c.lower()}.jpg").exists())
+for _p in ("index.html", "study.html", "support.html"):
+    C.check(f"{_p} has og:image", 'property="og:image"' in (ROOT / _p).read_text(encoding="utf-8"))
+
 # exams/: an exam whose lastDay has passed sits in the Archive table, not under its vendor (same rule as isRetired)
 import datetime as _dt, re as _re
 _specs = json.load(open(ROOT / "data" / "exam-specs.json"))
