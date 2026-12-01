@@ -347,6 +347,11 @@ function injectStyles() {
 .mk .rvhead .ok{color:var(--good);font-weight:700} .mk .rvhead .no{color:var(--bad);font-weight:700}
 @media (max-width:480px){.mk .modes{grid-template-columns:1fr}}
 .mk select + select{margin-top:8px}
+.mk .secpick{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.mk .secpick .sec{font:inherit;font-size:.82rem;text-align:left;padding:6px 10px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
+.mk .secpick .sec b{font-family:"IBM Plex Mono","IBM Plex Sans KR",monospace;font-size:.78rem}
+.mk .secpick .sec .n{color:var(--muted);font-size:.76rem}
+.mk .secpick .sec.on{border-color:var(--accent);background:var(--accent-bg);color:var(--accent-ink)}
 @media (max-width:520px){.mk .startbtn{width:100%;padding:12px 16px}.mkbar{gap:8px}.mkbar .prog .lbl{display:none}}
 `;
   document.head.appendChild(s);
@@ -363,12 +368,21 @@ async function ensureData() {
   }
 }
 let setupTimed = true;    // timer checkbox survives re-renders of the setup screen
-let setupDomain = null;   // null = whole exam by official weights, else one domain code
+let setupDomains = [];   // [] = whole exam by official weights, else the chosen domain codes (one or several)
 let setupHard = false;    // "Exam-level questions only": draw from the exam and expert tiers (qgen tier_of)
 const HARD_TIERS = new Set(["exam", "expert"]);
 export const isHard = q => HARD_TIERS.has(q.tier);
 function hardDocs(docs) { return setupHard ? docs.filter(isHard) : docs; }
-function domainDocs(docs) { return setupDomain ? docs.filter(q => domainOf(q, setupExam, domainMap) === setupDomain) : docs; }
+function domainDocs(docs) { return setupDomains.length ? docs.filter(q => setupDomains.includes(domainOf(q, setupExam, domainMap))) : docs; }
+// "Full section(s)": SECTION_N for one section; for several, their weighted share of a full exam (at least SECTION_N).
+function sectionFull(spec) {
+  if (setupDomains.length === 1) return SECTION_N;
+  const chosen = spec.domains.filter(d => setupDomains.includes(d.code));
+  const all = spec.domains.reduce((s, d) => s + d.weight, 0), part = chosen.reduce((s, d) => s + d.weight, 0);
+  return Math.max(SECTION_N, Math.round(spec.questions * (all ? part / all : chosen.length / spec.domains.length)));
+}
+const parseDomains = (v, spec) => [...new Set(String(v || "").split(",").filter(c => spec.domains.some(d => d.code === c)))]
+  .sort((a, b) => +a.slice(1) - +b.slice(1));
 async function docsFor(exam) { return (await qb.loadExam(exam)) || []; }
 
 // ---------- lifecycle ----------
@@ -381,7 +395,7 @@ export async function open(opts) {
     await ensureData();
     const active = await validActive(load(KEY_ACTIVE, null));
     setupExam = (opts.exam && specs[opts.exam]) ? opts.exam : (active && active.exam) || "SAA-C03";
-    setupDomain = opts.domain && specs[setupExam].domains.some(d => d.code === opts.domain) ? opts.domain : null;
+    setupDomains = parseDomains(opts.domain, specs[setupExam]);   // "D4" or "D1,D3"
     setupHard = !!opts.hard;
     if (active) { state = active; view = "exam"; await startTicking(); }
   } catch (err) {
@@ -435,11 +449,12 @@ async function startExam(mode, timed) {
   const spec = specs[setupExam];
   const docs = hardDocs(await docsFor(setupExam));
   const pool = domainDocs(docs);
-  const n = mode === "short" ? Math.min(SHORT_N, pool.length) : Math.min(setupDomain ? SECTION_N : spec.questions, pool.length);
+  const n = mode === "short" ? Math.min(SHORT_N, pool.length) : Math.min(setupDomains.length ? sectionFull(spec) : spec.questions, pool.length);
   const seenAll = loadSeen(), recentAll = loadRecent();
   const recentIds = (recentAll[setupExam] || []).flat();
-  const ids = setupDomain ? drawFocused(setupExam, n, docs, setupDomain, domainMap, seenAll[setupExam], recentIds)
-                          : draw(setupExam, n, docs, spec, domainMap, seenAll[setupExam], recentIds);
+  const ids = setupDomains.length === 1 ? drawFocused(setupExam, n, docs, setupDomains[0], domainMap, seenAll[setupExam], recentIds)
+    : draw(setupExam, n, docs, setupDomains.length ? { ...spec, domains: spec.domains.filter(d => setupDomains.includes(d.code)) } : spec,
+           domainMap, seenAll[setupExam], recentIds);   // several sections: stratified by their weights
   if (!ids.length) return;
   // Remember this draw at once (even if the exam is abandoned) so the next one steers clear of it.
   recentAll[setupExam] = [ids].concat(recentAll[setupExam] || []).slice(0, RECENT_KEEP);
@@ -450,7 +465,7 @@ async function startExam(mode, timed) {
   const dur = timeFor(spec, ids.length);
   const seenBefore = new Set(seenAll[setupExam] || []);
   state = {
-    v: 1, exam: setupExam, domain: setupDomain, hard: setupHard, mode, ids, order, answers: {}, flags: [], times: {}, cur: 0, fresh: ids.filter(id => !seenBefore.has(id)).length,
+    v: 1, exam: setupExam, domain: setupDomains.length ? setupDomains.join(",") : null, hard: setupHard, mode, ids, order, answers: {}, flags: [], times: {}, cur: 0, fresh: ids.filter(id => !seenBefore.has(id)).length,
     startedAt: Date.now(), duration: dur, timed: !!timed, deadline: timed ? Date.now() + dur * 1000 : null,
     submitted: false,
   };
@@ -554,21 +569,23 @@ function closeNotice(exam, text) { const m = load(KEY_NOTICE, {}) || {}; m[exam]
 async function renderSetup(extra) {
   const spec = specs[setupExam];
   const allDocs = await docsFor(setupExam);
-  if (setupDomain && !spec.domains.some(d => d.code === setupDomain)) setupDomain = null;
+  setupDomains = parseDomains(setupDomains.join(","), spec);
   const hardN = domainDocs(allDocs).filter(isHard).length;
   if (hardN < SHORT_N) setupHard = false;    // too few exam-level questions here for even a short practice
   const docs = hardDocs(allDocs);
   const seen = new Set(loadSeen()[setupExam] || []);
   const pool = domainDocs(docs);
   const unseen = pool.filter(q => !seen.has(q.id)).length;
-  const fullN = Math.min(setupDomain ? SECTION_N : spec.questions, pool.length);
+  const fullN = Math.min(setupDomains.length ? sectionFull(spec) : spec.questions, pool.length);
   const shortN = Math.min(SHORT_N, pool.length);
   const perDomain = {};
   allDocs.forEach(q => { const d = domainOf(q, setupExam, domainMap); perDomain[d] = (perDomain[d] || 0) + 1; });
   const wLabel = spec.weightsAssumed ? "equal weights (official weights not published)" : "official weights";
-  const domOpts = `<option value="">All sections · ${wLabel}</option>` + spec.domains.filter(d => perDomain[d.code])
-    .map(d => `<option value="${d.code}"${d.code === setupDomain ? " selected" : ""}>${d.code} · ${esc(d.name)} (${perDomain[d.code]})</option>`).join("");
-  const domName = setupDomain ? (spec.domains.find(d => d.code === setupDomain) || {}).name : "";
+  const secChips = `<button class="sec${setupDomains.length ? "" : " on"}" data-sec="" type="button" aria-pressed="${!setupDomains.length}">All sections <span class="n">${wLabel}</span></button>` +
+    spec.domains.filter(d => perDomain[d.code]).map(d => { const on = setupDomains.includes(d.code);
+      return `<button class="sec${on ? " on" : ""}" data-sec="${d.code}" type="button" aria-pressed="${on}"><b>${d.code}</b> ${esc(d.name)} <span class="n">${perDomain[d.code]}</span></button>`; }).join("");
+  const domName = setupDomains.length === 1 ? (spec.domains.find(d => d.code === setupDomains[0]) || {}).name : "";
+  const secLabel = setupDomains.length === 1 ? `${setupDomains[0]} · ${esc(domName)}` : setupDomains.join(" + ");
   const hist = loadHistory().filter(h => h.exam === setupExam).slice(-10).reverse();
   const optHtml = ([c, n]) => `<option value="${c}"${c === setupExam ? " selected" : ""}>${c} · ${esc(n)}</option>`;
   const liveExams = (qb.EXAMS || []).filter(([c]) => specs[c]), oldExams = liveExams.filter(e => e[2] === "archive");
@@ -578,19 +595,19 @@ async function renderSetup(extra) {
   root.innerHTML = `<div class="mk">
     <button class="linkbtn" data-act="exit">← Question bank</button>
     <h2>Mock Exam</h2>
-    <p class="sub">${setupDomain ? `Timed, answers hidden until you submit. Only questions from ${setupDomain} · ${esc(domName)}; ones you haven't seen in earlier mock exams come first.`
+    <p class="sub">${setupDomains.length ? `Timed, answers hidden until you submit. Only questions from ${secLabel}${setupDomains.length > 1 ? ", weighted like the exam" : ""}; ones you haven't seen in earlier mock exams come first.`
       : `Timed, answers hidden until you submit. Questions follow the ${spec.weightsAssumed ? "domains equally (official weights are not published)" : "official domain weights"}, and ones you haven't seen in earlier mock exams come first.`}</p>
     ${spec.update && !noticeClosed(setupExam, spec.update) ? `<div class="examnotice closable" role="note">${esc(spec.update)}<button class="noticeclose" data-act="closenotice" type="button" aria-label="Close this notice" title="Close">×</button></div>` : ""}
     <div class="panel">
       <select id="mkExam" aria-label="Certification">${opts}</select>
-      <select id="mkDomain" aria-label="Section">${domOpts}</select>
+      <div class="secpick" id="mkDomain" role="group" aria-label="Sections (choose one or several)">${secChips}</div>
       <div class="modes">
-        <button class="mode${mode === "full" ? " on" : ""}" data-mode="full" type="button"><b>${setupDomain ? "Full section" : "Full exam"}</b><span>${fullN} questions · ${Math.round(timeFor(spec, fullN) / 60)} min</span></button>
+        <button class="mode${mode === "full" ? " on" : ""}" data-mode="full" type="button"><b>${setupDomains.length > 1 ? "Full sections" : setupDomains.length ? "Full section" : "Full exam"}</b><span>${fullN} questions · ${Math.round(timeFor(spec, fullN) / 60)} min</span></button>
         <button class="mode${mode === "short" ? " on" : ""}" data-mode="short" type="button"><b>Short practice</b><span>${shortN} questions · ${Math.round(timeFor(spec, shortN) / 60)} min</span></button>
       </div>
       <label class="row${hardN < SHORT_N ? " off" : ""}"><input type="checkbox" id="mkHard"${setupHard ? " checked" : ""}${hardN < SHORT_N ? " disabled" : ""}> <span>Exam-level questions only <span class="meta">(${nf(hardN)}${hardN < SHORT_N ? `, fewer than ${SHORT_N}: not available yet` : ": long scenarios, close options, Select THREE"})</span></span></label>
       <label class="row"><input type="checkbox" id="mkTimed"${setupTimed ? " checked" : ""}> Timer (auto-submits at 0:00)</label>
-      <div class="meta">Pool: ${nf(pool.length)}${setupHard ? " exam-level" : ""} questions${setupDomain ? " in this section" : ""} · ${nf(unseen)} not yet seen in mock exams · ${passMarkMeta(spec)}${setupDomain ? " (whole exam)" : ""}</div>
+      <div class="meta">Pool: ${nf(pool.length)}${setupHard ? " exam-level" : ""} questions${setupDomains.length > 1 ? " in these sections" : setupDomains.length ? " in this section" : ""} · ${nf(unseen)} not yet seen in mock exams · ${passMarkMeta(spec)}${setupDomains.length ? " (whole exam)" : ""}</div>
       ${unseen < (mode === "short" ? shortN : fullN) ? `<div class="meta" style="color:var(--amber)">Fewer unseen questions than needed, so some repeats will be included.</div>` : ""}
       <div class="btnrow"><button class="btn startbtn" data-act="start">Start exam</button>
       ${seen.size ? `<button class="linkbtn" data-act="resetseen">Reset seen questions for ${setupExam}</button>` : ""}</div>
@@ -618,8 +635,13 @@ async function renderSetup(extra) {
   };
   root.querySelector("#mkTimed").onchange = (e) => { setupTimed = e.target.checked; };
   root.querySelector("#mkHard").onchange = (e) => { setupHard = e.target.checked; renderSetup(); };
-  root.querySelector("#mkExam").onchange = (e) => { setupExam = e.target.value; setupDomain = null; renderSetup(); };
-  root.querySelector("#mkDomain").onchange = (e) => { setupDomain = e.target.value || null; renderSetup(); };
+  root.querySelector("#mkExam").onchange = (e) => { setupExam = e.target.value; setupDomains = []; renderSetup(); };
+  root.querySelector("#mkDomain").onclick = (e) => {   // tap toggles a section; "All sections" clears the choice
+    const b = e.target.closest("[data-sec]"); if (!b) return;
+    const c = b.dataset.sec;
+    setupDomains = !c ? [] : setupDomains.includes(c) ? setupDomains.filter(x => x !== c) : parseDomains(setupDomains.concat(c).join(","), spec);
+    renderSetup();
+  };
 }
 
 // Choices that sit (partly) under the sticky bottom bar or below the screen: the bar shows a pill naming them.
