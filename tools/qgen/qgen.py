@@ -520,6 +520,7 @@ def rich_explanation(item, order):
     for pos, k in enumerate(order):
         ok = k in item["keys"]
         text = re.sub(r"\s*\n\s*", " ", (item.get("why_by") or {}).get(k, item["why"]) if ok else item["wrong"][k]).strip()
+        text = re.sub(r"^[A-F]=\s*", "", text)   # a single-answer W: written as "A=Name: why" keeps no stray letter
         # "Short name: reason". The name may hold a colon (kms:Encrypt); a wrong option's name is its answer text, so it may run longer.
         m = re.match(r"^(.{2,%d}?):\s+(.*)$" % (60 if ok else 120), text, re.S)
         label = f"{'ABCDEF'[pos]}. {m.group(1)}" if m else f"{'ABCDEF'[pos]}."

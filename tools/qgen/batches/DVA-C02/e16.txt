@@ -1,0 +1,89 @@
+# DVA-C02 lambda-timeout 2026-12 (explain-only; X letters are the published ones): the Lambda quota page now lists a
+# 1,800-second (30-minute) function timeout (5,400 s for Managed Instances async/ESM); explanations said 15 minutes / 900 s.
+# Keys unchanged. Cue file: tools/qgen/cues/lambda-timeout-2026-12.json
+# src: https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html
+
+@ Q000589 explain
+G: ## How API Gateway timeouts work
+When API Gateway calls a backend (a Lambda function, an HTTP endpoint), it waits only up to the **integration timeout**. For REST APIs the default maximum is 29 seconds (Regional and private REST APIs can request a higher quota, trading off throttle capacity). HTTP APIs have a 30-second maximum.
+If the backend has not answered in time, API Gateway gives up and returns `504 Gateway Timeout` to the client, even though the Lambda function may keep running until its own timeout (up to 30 minutes).
+## Reading the symptom
+- Only the requests that perform the slow third-party lookup fail; the fast ones succeed.
+- The error is `504`, which means "the backend did not respond in time", not "the backend returned an error" (`502`) or "you were throttled" (`429`).
+Typical fixes: cache the third-party result, make the lookup asynchronous and return a job ID, or tighten the call with its own shorter timeout and a fallback.
+W: Integration timeout exceeded: the slow lookup pushes total backend time past API Gateway's 29-second limit, so the gateway returns `504` for exactly that subset of requests.
+X: A=Reserved concurrency too high: a high reserved concurrency only allows more parallel executions. Running out of concurrency causes throttling (Lambda rejects invocations with `TooManyRequestsException`), not timeouts limited to slow requests.
+B=Memory too high: more memory also gives more CPU, which makes startup and execution faster, not slower. It cannot explain timeouts limited to the slow lookup path.
+C=DynamoDB throttling: the scenario points to a slow third-party call, and SDK throttling usually surfaces as retried `ProvisionedThroughputExceededException` errors, not as a timeout pattern tied to one external dependency.
+T: A `504` from API Gateway means the backend exceeded the integration timeout; fix the slow path, do not tune unrelated Lambda settings.
+
+@ Q003351 explain
+G: ## Lambda timeouts
+Each Lambda function has a **timeout**: the maximum time one invocation may run. The default is 3 seconds and the maximum is 1,800 seconds (30 minutes). When the limit is reached, Lambda stops the invocation and logs `Task timed out after 3.00 seconds`.
+## Why external calls cause it
+Time spent waiting for a network response counts toward the timeout. If a third-party API takes 4 seconds to answer, a function with the default 3-second timeout fails every time.
+- Check the external API's latency (logs, X-Ray subsegments, the provider's status).
+- Raise the timeout to a value that covers the realistic response time, for example 15 seconds.
+- Set a client-side timeout on the HTTP call shorter than the function timeout, so the code can handle slowness gracefully.
+W: Timeout setting and external API response time: the error message matches the 3-second default exactly, and a slow downstream call is the usual reason an invocation runs that long.
+X: A=Environment variable names and ordering: names and order have no effect on run time; a wrong variable causes a configuration error, not a timeout at exactly 3 seconds.
+C=Number of layers: layers are extracted when the execution environment starts; their count does not make a running call to an external API take longer.
+D=Reserved concurrency: this limits how many copies run at once; exceeding it causes throttling errors, not an invocation that runs past its timeout.
+T: `Task timed out after 3.00 seconds` means the 3-second default timeout was hit; check the timeout setting and downstream latency first.
+
+@ Q003365 explain
+G: ## Where a Java cold start spends time
+A cold start has two main parts: preparing the environment (downloading and unpacking the code) and the **init phase**, where the JVM starts, classes load and your static initialization runs (SDK clients, frameworks, dependency injection). For Java, init is often the largest part.
+## Two ways to shrink it
+- **Lambda SnapStart**: when you publish a version, Lambda runs init once, takes a snapshot of the initialized memory and disk state, and caches it. New environments are restored from the snapshot instead of running init again. It applies to published versions and aliases.
+- **Lean packages and init code**: fewer dependencies, a smaller deployment package, and lighter startup logic (for example avoiding classpath scanning or lazy-loading rarely used clients) mean less to load and run.
+Example: a Spring-based function whose init takes several seconds can restore from a SnapStart snapshot in a fraction of that time.
+W: A=SnapStart: new environments are resumed from a snapshot of an already-initialized runtime, so the expensive JVM and framework startup is not repeated on each cold start.
+E=Smaller package, less init work: less code to download and fewer classes and objects to create during init directly shortens the cold start.
+X: B=More VPC subnets: subnets decide where the function's network interfaces live for private access. Adding subnets does not make the runtime or your code start faster.
+C=More environment variables and layers: layers are extracted into the environment and add to what is loaded, so extra layers and dependencies tend to lengthen, not shorten, startup.
+D=Maximum timeout: the timeout only limits how long an invocation may run. A cold start takes the same time whether the limit is 3 seconds or 30 minutes.
+T: Speed Java cold starts by skipping init with SnapStart and making init itself smaller; network and timeout settings do not help.
+
+@ Q003376 explain
+G: ## Orchestrating long-running workflows
+AWS Step Functions runs state machines that call services in order, with built-in `Retry` and `Catch` on each step.
+- **Standard workflows** can run for up to one year and record every step, which suits processes that include waits measured in days.
+- The **callback pattern** (`.waitForTaskToken`) pauses a task and passes a unique task token to something outside, for example an email or ticket sent to an approver. The workflow waits, without running or paying for compute, until code calls `SendTaskSuccess` or `SendTaskFailure` with that token.
+Example: validate order, reserve stock, charge card (each a Lambda function with retries), then pause for manager approval and continue when the approval app returns the token.
+Express workflows run for at most five minutes and do not support `.waitForTaskToken`.
+W: Standard workflow with a callback task token: it sequences the three functions with declarative retries and can pause for days until the approver's response returns the token.
+X: A=SQS queue polled by cron on EC2: this needs custom code to track which step each request is in, handle retries and store approval state, and adds a server to manage. It is not an orchestrator.
+B=Lambda that sleeps: a Lambda invocation can run for at most 30 minutes, so it cannot wait days, and you would pay for all the time spent sleeping.
+D=SNS email and end: SNS can notify the approver, but it has no way to wait for the answer or resume the remaining steps, so the workflow would stop at the notification.
+T: Multi-step processes with retries and human waits of days fit Step Functions Standard with task tokens; Lambda alone is limited to 30 minutes.
+
+@ Q003395 explain
+G: ## Two timeouts in one request path
+When API Gateway calls Lambda synchronously, the client waits for both.
+- **Lambda timeout**: up to 30 minutes (1,800 seconds), so a 10-minute job fits in Lambda itself.
+- **API Gateway integration timeout**: 29 seconds by default for REST APIs, and at most 30 seconds for HTTP APIs. Regional and private REST APIs can request a higher limit, but holding an HTTP connection open for many minutes is still a poor design.
+If the integration times out, the client receives a `504` while the function may still be running.
+## The asynchronous pattern
+Accept the request, start the work in the background, and return right away:
+- API Gateway invokes Lambda asynchronously, or sends a message to SQS or starts a Step Functions execution.
+- Return `202 Accepted` with a job ID.
+- The client polls `GET /jobs/{id}` or is notified (webhook, WebSocket, SNS).
+W: API Gateway integration timeout: the synchronous API call is limited to about 29 to 30 seconds by default, far shorter than 10 minutes of processing, so the caller times out even though Lambda could finish.
+X: A=Different Region: API Gateway invoking a Lambda function in the same Region is the most common serverless setup.
+B=Five-minute Lambda limit: the maximum Lambda timeout is 30 minutes, so a 10-minute job is within Lambda's limits.
+C=Started by S3 events: Lambda can be invoked asynchronously in many ways, including directly with the `Event` invocation type, via SQS, EventBridge or Step Functions; the invocation source is not the problem here.
+T: The bottleneck is API Gateway's short integration timeout, not Lambda's 30-minute limit; long work behind an API should be made asynchronous.
+
+@ Q004096 explain
+G: ## Two ways to iterate in Step Functions
+The `Map` state runs the same steps for every item in a collection. It has two modes:
+- **Inline** mode runs iterations inside the parent execution. Concurrency is limited (up to 40 parallel iterations), the item array must fit within the state payload size limit, and every iteration adds events to one execution history (limit 25,000 events).
+- **Distributed** mode starts child workflow executions. It can read items directly from S3 (all objects under a prefix, a CSV or JSON file, or an S3 inventory manifest), batch them, run up to 10,000 child executions in parallel, apply a tolerated failure threshold, and write results to S3 with `ResultWriter`.
+## Example
+An `ItemReader` that points at `s3://bucket/incoming/` plus `MaxConcurrency: 1000` validates millions of files, retries failed batches, and writes succeeded and failed items to an output prefix.
+W: Distributed Map: it is built for large-scale parallel processing of S3 datasets, reading the object list itself and running child workflows with retries and an S3 results report.
+X: A=One long Lambda loop: even at the 30-minute maximum, a single invocation processes items one at a time, so it cannot finish 3 million files and has no per-item retry report.
+C=S3 event notifications: notifications fire only for new events such as object creation. Objects that already exist do not generate events, so nothing would process the backlog.
+D=Inline Map with key list: a 3 million key array is far larger than the Step Functions state payload size limit, and inline iterations are limited to 40 in parallel within one execution history.
+T: For millions of S3 objects use Distributed Map (child workflows, S3 item reader, high concurrency); Inline Map is for small collections in the state input.
