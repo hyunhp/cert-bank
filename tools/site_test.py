@@ -13,6 +13,21 @@ C = Checker()
 r = subprocess.run([sys.executable, str(ROOT / "tools" / "site" / "build.py"), "--check"], capture_output=True, text=True)
 C.check("generated pages are up to date (run python3 tools/site/build.py)", r.returncode == 0, r.stdout + r.stderr)
 
+# structured data: every JSON-LD block parses; hubs and guides carry a breadcrumb trail, guides an Article, home a WebSite
+_ld_pages = [ROOT / "index.html"] + sorted((ROOT / "exams").glob("*/index.html")) + sorted((ROOT / "guides").glob("*/index.html")) \
+    + sorted((ROOT / "ko" / "guides").glob("*/index.html"))
+_bad = []
+for _f in _ld_pages:
+    _types = []
+    for _blk in re.findall(r'<script type="application/ld\+json">(.*?)</script>', _f.read_text(encoding="utf-8"), re.S):
+        try: _types.append(json.loads(_blk)["@type"])
+        except Exception as _e: _bad.append(f"{_f.relative_to(ROOT)}: {_e}")
+    _rel = str(_f.relative_to(ROOT))
+    _need = {"WebSite"} if _rel == "index.html" else ({"BreadcrumbList"} if _rel.startswith("exams/") and _rel != "exams/index.html"
+             else {"BreadcrumbList", "Article"} if "guides/" in _rel and _rel.count("/") >= 2 + _rel.startswith("ko/") else set())
+    if not _need <= set(_types): _bad.append(f"{_rel}: has {_types}, needs {sorted(_need)}")
+C.check("structured data (JSON-LD) parses and is where it belongs", not _bad, _bad[:5])
+
 # share cards (tools/site/make_og.py): one per exam hub plus the site card
 C.check("share card for the site exists", (ROOT / "assets" / "og" / "site.jpg").exists())
 for _c in json.load(open(ROOT / "data" / "exam-specs.json")):
@@ -40,7 +55,7 @@ class Links(html.parser.HTMLParser):
         if tag == "a" and a.get("href"): self.links.append(a["href"])
         if tag == "link" and a.get("rel") == "stylesheet": self.links.append(a["href"])
         if tag == "link" and a.get("rel") == "canonical": self.canon = a["href"]
-        if tag == "script": self.scripts += 1
+        if tag == "script" and a.get("type") != "application/ld+json": self.scripts += 1
         if tag == "meta" and a.get("name"): self.meta[a["name"]] = a.get("content", "")
         if tag == "h1": self.h1 += 1
 

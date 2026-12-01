@@ -106,6 +106,18 @@ def page(title, desc, path, body, depth, crumbs=(), lang="en", alternates=None, 
     image = image or BASE + "assets/og/site.jpg"   # share card (tools/site/make_og.py); guides bring their own cover
     img = (f'<meta property="og:image" content="{esc(image)}">\n<meta property="og:site_name" content="{SITE}">\n'
            '<meta name="twitter:card" content="summary_large_image">\n')
+    ld = []   # structured data for search results: breadcrumb trail on every page below the top, Article for guides
+    if crumbs:
+        trail = [(SITE, BASE)] + [(x, BASE + h) for x, h in crumbs] + [(title.split(" | ")[0], canon)]
+        ld.append({"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
+            {"@type": "ListItem", "position": i + 1, "name": n, "item": u} for i, (n, u) in enumerate(trail)]})
+    if og_type == "article":
+        ld.append({"@context": "https://schema.org", "@type": "Article", "headline": title.split(" | ")[0][:110],
+                   "description": desc, "image": image, "inLanguage": lang, "mainEntityOfPage": canon,
+                   "author": {"@type": "Organization", "name": SITE, "url": BASE},
+                   "publisher": {"@type": "Organization", "name": SITE, "url": BASE}})
+    ldtags = "".join('<script type="application/ld+json">' + json.dumps(x, ensure_ascii=False).replace("</", "<\\/") + "</script>\n"
+                     for x in ld)
     sect = path.split("/")[1] if path.startswith("ko/") else path.split("/")[0]
     cur = lambda k: ' aria-current="page"' if sect == k else ""
     guides = f'<a href="{up}{"ko/" if lang == "ko" else ""}guides/"{cur("guides")}>{t["guides"]}</a>'
@@ -125,7 +137,7 @@ def page(title, desc, path, body, depth, crumbs=(), lang="en", alternates=None, 
 <meta property="og:description" content="{esc(desc)}">
 <meta property="og:url" content="{canon}">
 <meta property="og:type" content="{og_type}">
-{img}<link rel="apple-touch-icon" href="{up}assets/icon-180.png">
+{img}{ldtags}<link rel="apple-touch-icon" href="{up}assets/icon-180.png">
 <meta name="theme-color" content="#1E5AA8">
 <link rel="stylesheet" href="{up}assets/site.css">
 <link rel="stylesheet" href="{up}assets/chrome.css">
