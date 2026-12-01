@@ -30,4 +30,10 @@ for f in sorted(glob.glob(str(ROOT / "data" / "explanations" / "*.json"))):
         if isinstance(t, str) and any(re.match(r"^- ✗ \*\*[A-H]\.:\*\*", l) for l in t.split("\n")):
             bad.append((pathlib.Path(f).stem, qid))
 check("no wrong-option line without a name", not bad, bad[:10])
+# a single-answer W: written as "A=Name: why" must not render as "**C. A=Name (correct):**"
+item2 = dict(item, why="A=Decrypt for consumers: reading needs kms:Decrypt.")
+check("stray letter prefix is stripped", "**C. Decrypt for consumers (correct):**" in qgen.rich_explanation(item2, ["A", "B", "C", "D"]))
+pref = [(pathlib.Path(f).stem, qid) for f in sorted(glob.glob(str(ROOT / "data" / "explanations" / "*.json")))
+        for qid, t in json.load(open(f, encoding="utf-8")).items() if isinstance(t, str) and re.search(r"\*\*[A-F]\. [A-F]=", t)]
+check("no option line with a stray letter prefix (B. A=...)", not pref, pref[:10])
 print(f"{ok}/{ok + fail} passed"); sys.exit(1 if fail else 0)
