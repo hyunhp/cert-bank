@@ -78,8 +78,7 @@ Notices live in `data/exam-specs.json` ("update"), shown above the section filte
   AWS, Well-Architected Tool). 13 updated in SAP-C02/f02 (AWS Transform MGN, Security Hub CSPM, re-keyed discovery
   and AWS Batch questions). 120 new in batches/SAP-C03/b01-b06 (AI/ML integration, responsible AI and post-quantum,
   AI cost/evaluation/monitoring, and every skill that had no question), each reviewed and deduplicated across
-  batches. Pool 508, then 505 (2026-10-29: the 3 Migration Evaluator questions excluded, see section 1), now 509. SAP-C03 study guide DONE 2026-10-29 (38 days, below). Open: after 2026-11-16 decide whether to
-  hide SAP-C02.
+  batches. Pool 508, then 505 (2026-10-29: the 3 Migration Evaluator questions excluded, see section 1), now 509. SAP-C03 study guide DONE 2026-10-29 (38 days, below). Closed: SAP-C02 moved to the Archive tab by itself after 2026-11-16 (isRetired; exams/ list rebuilt).
   Bedrock Guardrails org-level enforcement (AWS Organizations Bedrock policy, GA 2026-04): DONE 2026-10-29, 4 questions
   in batches/SAP-C03/b07 (Q006460-Q006463: per-Region management-account guardrail + version + resource policy, member
   ApplyGuardrail permission, declarative-policy inheritance, model exclusions and selective guarding), reviewed. Pool 509.
@@ -91,8 +90,7 @@ Notices live in `data/exam-specs.json` ("update"), shown above the section filte
   in-scope list). 80 new in batches/DVA-C03/b01-b04 (AI service security; Kiro and Bedrock integration; AI tools for
   tests, CI/CD, troubleshooting and optimization; container builds/deploys, signed URLs, probes, alerts), each
   reviewed and deduplicated across batches. Pool 470. Kiro facts checked only via raw.githubusercontent.com
-  (kirodotdev README/demo repo): kiro.dev and aws.amazon.com are blocked here; Kiro questions re-checked 2026-11-14 (Q006382 fixed). DVA-C03 study guide DONE 2026-10-29 (30 days, below). Open: after
-  2026-12-01 decide whether to hide DVA-C02.
+  (kirodotdev README/demo repo): kiro.dev and aws.amazon.com are blocked here; Kiro questions re-checked 2026-11-14 (Q006382 fixed). DVA-C03 study guide DONE 2026-10-29 (30 days, below). Closed: DVA-C02 moved to the Archive tab by itself on 2026-12-01 (exams/ rebuilt in PR 190).
 - MLA-C01 -> MLA-C02: DONE 2026-10-23. MLA-C02 registered (same four domains, 28/24/24/24; same twelve tasks, so
   `tasksFrom: MLA-C01`); `tools/qgen/shares.json` shares 389 MLA-C01 questions (6 excluded: SageMaker Neo / model
   compression, removed in C02) and 80 new GenAI questions in batches/MLA-C02/b01-b04 (vector stores and RAG data,
