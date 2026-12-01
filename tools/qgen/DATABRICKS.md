@@ -1,5 +1,8 @@
 # Databricks exams — facts and writing rules
 
+**Service names (owner rule 2026-12-01, overrides the 'current names' lines below for stems and options):** stems and options use the name the exam's CURRENT guide uses, even an old one (guide 'Genie spaces', 'Vector Search', 'AI Gateway', 'Delta Sharing' stay so); explanations give the rename once as '<guide name> (now <docs name>)'. Per-exam guide names: tools/qgen/cues/renames-2026-11.json `_wording`.
+
+
 Read this before any `DBX-*` work. Facts come from the exam page, the exam guide PDF and docs.databricks.com only
 (`python3 tools/learn_fetch.py --grep "<terms>" https://docs.databricks.com/aws/en/...`; cloud-neutral behavior, AWS path).
 Vendor `databricks` (tab "Databricks"); exam codes have no official form, so this bank uses `DBX-`.
