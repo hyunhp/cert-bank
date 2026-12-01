@@ -34,7 +34,7 @@ with sync_playwright() as p:
     tabs = pg.eval_on_selector_all(".vtab", "els => els.map(e => [e.dataset.vendor, e.getAttribute('aria-selected'), e.querySelector('.cnt').textContent])")
     check("vendor tabs", [t[0] for t in tabs] == VENDOR_TABS, tabs)
     check("aws selected for AWS exam link", tabs[0][1] == "true" and tabs[1][1] == "false", tabs)
-    # index.html keeps its own exam list (EXAMS, EXAM_LEVEL): it must match exam-specs.json
+    # index.html gets its exam list from the <exam-list> block (build.py writes it from exam-specs.json): check what the page sees
     ex = pg.evaluate("EXAMS.map(([c, n, v]) => [c, v, EXAM_LEVEL[c] || null])")
     spec_exams = {c: s for c, s in specs.items() if isinstance(s, dict) and "vendor" in s}
     check("EXAMS lists every exam in exam-specs.json", sorted(c for c, _, _ in ex) == sorted(spec_exams), sorted(set(spec_exams) ^ {c for c, _, _ in ex}))

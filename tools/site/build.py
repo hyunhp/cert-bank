@@ -10,12 +10,15 @@ Writes, from the data the bank already has:
 
 Sources: data/exam-specs.json, data/exam-tasks.json, data/<EXAM>.json (examDomain only), data/study/<EXAM>.json,
 data/changes/*.json, content/domain-briefs.json (hand-written per exam|domain; copied from blogger-publisher
-content/domains.json at 7b009c4), EXAMS / VENDORS in index.html.
+content/domains.json at 7b009c4).
+Also writes the <exam-list> block (EXAM_LIST, LAST_DAY, VENDORS) in index.html and study.html from exam-specs.json
+("name", "vendor", "level", "lastDay", "_vendors") and the ?v= content stamp of assets/site.css and assets/chrome.css on
+every page (support.html included).
 
 Output is deterministic (no build date), so `python3 tools/site/build.py --check` can fail a test when a page is stale.
 Run `python3 tools/site/build.py` after any data change; tools/site_test.py checks it.
 """
-import html, json, os, re, sys
+import hashlib, html, json, os, re, sys
 from datetime import date
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from guides import Guides, KINDS, TXT  # noqa: E402
@@ -53,14 +56,54 @@ def pct(w):
     return f"{w:g}%" if w == round(w, 1) else f"{w:.1f}%"
 
 
-def index_js():
-    """EXAMS and VENDORS from index.html, so names stay in one place."""
-    src = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
-    ex = re.search(r"const EXAMS = \[(.*?)\n\]", src, re.S).group(1)
-    exams = [(m[0], m[1], m[2] or "aws") for m in re.findall(r'\["([^"]+)","([^"]+)"(?:,"([^"]+)")?\]', ex)]
-    ven = re.search(r"const VENDORS = (\[.*?\]);", src).group(1)
-    vendors = [(m[0], m[1]) for m in re.findall(r'\["([^"]+)","([^"]+)"', ven) if m[0] != "archive"]
+def exams_from_specs():
+    """The exam list, from data/exam-specs.json (the one source): exams = [(code, name, vendor)] in key order (display
+    order inside each vendor tab and level); vendors = [(id, name)] in tab order ("_vendors"), Archive not included."""
+    raw = load("data/exam-specs.json")
+    exams = [(c, s["name"], s["vendor"]) for c, s in raw.items() if isinstance(s, dict)]
+    vendors = [(v[0], v[1]) for v in raw["_vendors"]]
     return exams, vendors
+
+
+# The <exam-list> blocks in index.html and study.html are written from exam-specs.json (no extra request before the
+# exam picker paints). EXAM_LIST rows are [code, name, vendor, level]; VENDORS ends with the Archive tab.
+BLOCK = re.compile(r"// <exam-list>.*?// </exam-list>", re.S)
+
+
+def exam_block():
+    raw = load("data/exam-specs.json")
+    j = lambda o: json.dumps(o, ensure_ascii=False, separators=(",", ":"))
+    specs = [(c, s) for c, s in raw.items() if isinstance(s, dict)]
+    rows = "\n".join(f"  {j([c, s['name'], s['vendor'], s['level']])}," for c, s in specs)
+    return ("// <exam-list> written by tools/site/build.py from data/exam-specs.json (name, vendor, level, lastDay, "
+            "_vendors); edit that file, then run the build\n"
+            f"const EXAM_LIST = [   // [code, name, vendor, level] in display order\n{rows}\n];\n"
+            f"const LAST_DAY = {j({c: s['lastDay'] for c, s in specs if s.get('lastDay')})};   // last day to take a retiring exam\n"
+            f"const VENDORS = {j(raw['_vendors'] + [['archive', 'Archive']])};   // tabs: [id, name, short name on phones]\n"
+            "// </exam-list>")
+
+
+def css_v(name):
+    """Content stamp for assets/<name>: a changed stylesheet gets a new URL, so a cached copy is never served with a new page."""
+    return hashlib.sha1(open(os.path.join(ROOT, "assets", name), "rb").read()).hexdigest()[:10]
+
+
+CSS_REF = re.compile(r'(href="(?:\.\./)*assets/(chrome|site)\.css)(\?v=[0-9a-f]*)?"')
+
+
+def stamp_css(text):
+    return CSS_REF.sub(lambda m: f'{m.group(1)}?v={css_v(m.group(2) + ".css")}"', text)
+
+
+def hand_pages(changed, check):
+    """Hand-written pages: refresh their <exam-list> block and stylesheet stamps."""
+    for path in ("index.html", "study.html", "support.html"):
+        old = open(os.path.join(ROOT, path), encoding="utf-8").read()
+        new = stamp_css(old)
+        if path != "support.html":
+            assert len(BLOCK.findall(new)) == 1, f"{path}: one // <exam-list> ... // </exam-list> block expected"
+            new = BLOCK.sub(lambda _: exam_block(), new)
+        write(path, new, changed, check)
 
 
 def split_hero(body):
@@ -139,8 +182,8 @@ def page(title, desc, path, body, depth, crumbs=(), lang="en", alternates=None, 
 <meta property="og:type" content="{og_type}">
 {img}{ldtags}<link rel="apple-touch-icon" href="{up}assets/icon-180.png">
 <meta name="theme-color" content="#1E5AA8">
-<link rel="stylesheet" href="{up}assets/site.css">
-<link rel="stylesheet" href="{up}assets/chrome.css">
+<link rel="stylesheet" href="{up}assets/site.css?v={css_v("site.css")}">
+<link rel="stylesheet" href="{up}assets/chrome.css?v={css_v("chrome.css")}">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" media="print" onload="this.media='all'">
@@ -519,14 +562,13 @@ def write_guides(gd, changed, check):
 
 def main():
     check = "--check" in sys.argv
-    exams, vendors = index_js()
+    exams, vendors = exams_from_specs()
     vendor_name = dict(vendors)
     specs = {k: v for k, v in load("data/exam-specs.json").items() if isinstance(v, dict)}
     tasks = load("data/exam-tasks.json")
     briefs = load("content/domain-briefs.json")
     changes = changes_by_exam()
-    names = {c: n for c, n, _ in exams}
-    assert set(names) == set(specs), "EXAMS in index.html and exam-specs.json differ"
+    assert set(vendor_name) >= {v for _, _, v in exams}, "an exam's vendor is missing from _vendors in exam-specs.json"
     # successor: same name with " (new)"; predecessor the reverse
     base = lambda n: n.replace(" (new)", "")
     succ = {c: o for c, n, _ in exams for o, m, _ in exams if o != c and base(m) == n and m.endswith(" (new)")}
@@ -535,6 +577,7 @@ def main():
     gd = Guides(ROOT, specs, lambda c: bank_facts(c)[0], lambda c: (study_plan(c) or [[0, 0, 0]])[-1][2],
                 lambda p: open(os.path.join(ROOT, p), encoding="utf-8").read())
     changed, urls = [], ["", "exams/", "about.html", "contact.html", "privacy.html"]
+    hand_pages(changed, check)
     urls += write_guides(gd, changed, check)
     ex_body, ex_hero = exam_list(exams, vendors, specs)
     write("exams/index.html", page(f"Certification exams: domains, weights and study plans | {SITE}",
