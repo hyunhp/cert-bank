@@ -2,6 +2,8 @@
 
 Run after adding/editing any diagrams/<QID>.json or js/diagram.js:
     python3 tools/diagrams/build_assets.py [AWS_DIR] [--aws DIR] [--azure DIR] [--gcp DIR1,DIR2]
+Icon packs: `python3 tools/diagrams/fetch_icons.py` downloads them (pinned, hash-checked) into
+~/.cache/cert-bank-icons; a pack folder not given on the command line is taken from there when present.
 
 One sprite per vendor, so a vendor's diagrams never download another vendor's icons:
 | sprite                   | icon names (spec "icon")      | source                                              |
@@ -19,11 +21,12 @@ question id, the sprites a non-AWS diagram needs (AWS-only diagrams are not list
 """
 import argparse, hashlib, json, pathlib, re, sys
 
+from fetch_icons import pack_dirs
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SPECS = ROOT / "diagrams"
 MODULE = ROOT / "js/diagram.js"
 GENERIC_DIR = ROOT / "tools/diagrams/icons/generic"
-DEFAULT_AWS = "/home/claude/diag/aws-mermaid-icons/svg"
 SPRITES = {  # name -> (file, icon-name prefix); keep in step with SPRITE_PREFIX in js/diagram.js
     "aws": (ROOT / "assets/aws-icons.svg", ""),
     "azure": (ROOT / "assets/azure-icons.svg", "az-"),
@@ -157,9 +160,10 @@ def main():
     ap.add_argument("--gcp", help="Google Cloud icon folder(s), comma-separated")
     ap.add_argument("--list", choices=list(SPRITES), help="print the icon names a pack provides and exit")
     a = ap.parse_args()
-    dirs = lambda s: [pathlib.Path(x) for x in s.split(",") if x] if s else []
-    aws_idx = index_aws(dirs(a.aws or a.aws_dir or DEFAULT_AWS))
-    sources = {"aws": aws_idx, "azure": index_azure(dirs(a.azure)), "gcp": index_gcp(dirs(a.gcp)),
+    cached = pack_dirs()  # fetch_icons.py cache; used for any pack not given on the command line
+    dirs = lambda s, k: [pathlib.Path(x) for x in s.split(",") if x] if s else cached[k]
+    aws_idx = index_aws(dirs(a.aws or a.aws_dir, "aws"))
+    sources = {"aws": aws_idx, "azure": index_azure(dirs(a.azure, "azure")), "gcp": index_gcp(dirs(a.gcp, "gcp")),
                "generic": index_generic(aws_idx)}
     if a.list:
         print("\n".join(sorted(sources[a.list])))
@@ -188,7 +192,7 @@ def main():
         old = old_symbols(path)
         missing = sorted(u for u in used[name] if u not in sources[name] and u not in old)
         if missing:
-            sys.exit(f"missing {name} icons (pass the icon pack folder): {missing}")
+            sys.exit(f"missing {name} icons (run tools/diagrams/fetch_icons.py or pass the icon pack folder): {missing}")
         if not used[name] and name != "aws":
             if path.exists():
                 path.unlink()
