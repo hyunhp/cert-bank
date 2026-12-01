@@ -115,7 +115,8 @@ VENDOR_TERMS = {
     "gcp-vertexai": ["vertex", "agent platform"], "gcp-private-service-connect": ["private service connect", "psc"],
     "gcp-secret-manager": ["secret manager"], "gcp-security-command-center": ["security command center", "scc"],
     "gcp-cloud-sql": ["cloud sql"], "gcp-cloud-spanner": ["spanner"], "gcp-artifact-registry": ["artifact registry"],
-    "gcp-workload-identity-pool": ["workload identity"], "gcp-data-loss-prevention-api": ["sensitive data protection", "dlp"],
+    "gcp-apigee-api-platform": ["apigee"],
+    "gcp-workload-identity-pool": ["workload identity"],"gcp-data-loss-prevention-api": ["sensitive data protection", "dlp"],
 }
 GENERIC_WORDS = {"profiles", "accounts", "account", "services", "service", "instances", "clusters", "api", "plans",
                  "namespaces", "jobs", "engine"}
