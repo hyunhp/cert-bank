@@ -2,48 +2,9 @@
 // URL: #exam=SAA-C03&day=3. Progress (studied days, last day opened) lives in StudyStore.
 "use strict";
 
-// [code, name, level, vendor] in display order: vendor tabs, then level segments, then exam chips.
-const STUDY_EXAMS = [
-  ["CLF-C02", "Cloud Practitioner", "foundational"], ["AIF-C01", "AI Practitioner", "foundational"],
-  ["AIB-C01", "AI Business Strategist", "foundational"],
-  ["SAA-C03", "Solutions Architect – Associate", "associate"], ["DVA-C02", "Developer – Associate", "associate"],
-  ["DVA-C03", "Developer – Associate (new)", "associate"],
-  ["SOA-C03", "CloudOps Engineer – Associate", "associate"], ["DEA-C01", "Data Engineer – Associate", "associate"],
-  ["MLA-C01", "Machine Learning Engineer – Associate", "associate"],
-  ["MLA-C02", "Machine Learning Engineer – Associate (new)", "associate"],
-  ["SAP-C02", "Solutions Architect – Professional", "professional"],
-  ["SAP-C03", "Solutions Architect – Professional (new)", "professional"], ["DOP-C02", "DevOps Engineer – Professional", "professional"],
-  ["AIP-C01", "Generative AI Developer – Professional", "professional"],
-  ["ANS-C01", "Advanced Networking – Specialty", "specialty"], ["SCS-C03", "Security – Specialty", "specialty"],
-  ["PLTR-AWARE", "Foundry Aware", "foundational", "palantir"],
-  ["PLTR-DE", "Data Engineer – Associate", "associate", "palantir"], ["PLTR-AIE", "AI Engineer – Associate", "associate", "palantir"],
-  ["PLTR-APD", "Application Developer – Associate", "associate", "palantir"],
-  ["AZ-900", "Azure Fundamentals", "foundational", "azure"],
-  ["AZ-104", "Azure Administrator – Associate", "associate", "azure"],
-  ["AI-901", "Azure AI Fundamentals", "foundational", "azure"],
-  ["AI-103", "Azure AI Apps and Agents Developer – Associate", "associate", "azure"],
-  ["AZ-305", "Azure Solutions Architect – Expert", "expert", "azure"],
-  ["SC-900", "Security, Compliance, and Identity Fundamentals", "foundational", "azure"],
-  ["DP-900", "Azure Data Fundamentals", "foundational", "azure"],
-  ["GCP-CDL", "Cloud Digital Leader", "foundational", "gcp"],
-  ["GCP-GAIL", "Generative AI Leader", "foundational", "gcp"],
-  ["GCP-ACE", "Associate Cloud Engineer", "associate", "gcp"],
-  ["GCP-PCA", "Professional Cloud Architect", "professional", "gcp"],
-  ["GCP-PDE", "Professional Data Engineer", "professional", "gcp"],
-  ["GCP-PSE", "Professional Cloud Security Engineer", "professional", "gcp"],
-  ["DBX-DEA", "Data Engineer Associate", "associate", "databricks"],
-  ["DBX-DAA", "Data Analyst Associate", "associate", "databricks"],
-  ["DBX-MLA", "Machine Learning Associate", "associate", "databricks"],
-  ["DBX-ASD", "Apache Spark Developer Associate", "associate", "databricks"],
-  ["DBX-MLP", "Machine Learning Professional", "professional", "databricks"],
-  ["DBX-GAI", "Generative AI Engineer Associate", "associate", "databricks"],
-  ["DBX-CEA", "Context Engineer Associate", "associate", "databricks"],
-  ["DBX-DEP", "Data Engineer Professional", "professional", "databricks"],
-  ["TF-TA004", "Terraform Associate (004)", "associate", "hashicorp"],
-  ["VLT-VA003", "Vault Associate (003)", "associate", "hashicorp"],
-  ["TF-IEP002", "Terraform Infrastructure Engineer Professional (002)", "professional", "hashicorp"],
-].map(([code, name, level, vendor]) => [code, name, level, vendor || "aws"]);
-const VENDORS = [["aws", "AWS"], ["palantir", "Palantir"], ["azure", "Azure"], ["gcp", "Google Cloud", "GCP"], ["databricks", "Databricks"], ["hashicorp", "HashiCorp"], ["archive", "Archive"]];   // [id, name, short name on phones]
+// [code, name, level, vendor] in display order: vendor tabs, then level segments, then exam chips. EXAM_LIST and VENDORS
+// come from the <exam-list> block in study.html (written from data/exam-specs.json by tools/site/build.py).
+const STUDY_EXAMS = EXAM_LIST.map(([code, name, vendor, level]) => [code, name, level, vendor]);
 const levelOfExam = code => (STUDY_EXAMS.find(([c]) => c === code) || [])[2];
 const nf = n => Number(n).toLocaleString("en-US");
 // Exams past "lastDay" in exam-specs.json sit in the Archive tab (as in the question bank); nothing is removed.
