@@ -8,7 +8,8 @@ State 2026-12-01 (main after PR 212). History of every past Now entry: `TODO-LOG
 - Exam list: only in `data/exam-specs.json` (`name`, `_vendors`); build.py writes the inline blocks, README tables and CSS stamps.
 - Rules (owner 2026-12-01): stems/options use each exam guide's service names; closed-to-new-customer features not keyed for new builds; diagram checked when a key changes.
 - Scheduled: weak-cue cleanup daily 04:13 KST (max 15 questions, stops on usage limits); exams/ rebuild for ANS-C01 (2027-01-01) and MLA-C01 (2027-01-15).
-- Owner to do: Naver Search Advisor verification file; replace reserved Tistory posts with the publisher's Drive copies; branch protection.
+- Search engines: Google (`googledeb81d9ca504c200.html`) and Naver (`naver99fc6c3bc78504e00315fe8735110033.html`) verification files at the root: keep them. Branch protection: ruleset requires the `tests` check (owner 2026-12-01).
+- Owner to do: replace reserved Tistory posts with the publisher's Drive copies.
 - Last audits: random 200-question audit (error ~1.5%), Lambda 30-minute timeout sweep, Spark re-check, closed-feature and rename sweeps (details in TODO-LOG.md and `tools/qgen/cues/`).
 - Live latency (2026-12-01): cold first question p95 1.1 s, 4G + 4x CPU p95 ~1.8-2.3 s; first load starts data in <head> and renders 30 cards first.
 
