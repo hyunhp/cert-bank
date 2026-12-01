@@ -3,13 +3,13 @@
 **[사이트 열기 →](https://hyunhp.github.io/cert-bank/)** · [English](README.md)
 
 AWS, Palantir, Microsoft Azure, Google Cloud, Databricks, HashiCorp 자격증을 위한 무료 연습 자료입니다. 직접 만든 문항이며, 실제 시험 문항(덤프)이 아닙니다.
-Amazon Web Services, Palantir Technologies, Microsoft, Google과 관련 없는 비공식 사이트입니다.
+Amazon Web Services, Palantir Technologies, Microsoft, Google, Databricks, HashiCorp와 관련 없는 비공식 사이트입니다.
 
 ## 무엇이 있나요
 
 | | 내용 | 링크 |
 |---|---|---|
-| **문제은행** | 상세 해설이 달린 객관식 문항 8,800여 개 | [열기](https://hyunhp.github.io/cert-bank/) |
+| **문제은행** | 상세 해설이 달린 <!-- bank:total -->객관식 문항 15,300여 개<!-- /bank:total --> | [열기](https://hyunhp.github.io/cert-bank/) |
 | **학습 가이드** | 시험별 Day 단위 학습 계획: 핵심 개념, 시험 포인트, 확인 문제 2개, 한 줄 요약 | [열기](https://hyunhp.github.io/cert-bank/study.html) |
 
 ## 사용 방법
@@ -29,52 +29,54 @@ Amazon Web Services, Palantir Technologies, Microsoft, Google과 관련 없는 �
 
 ## 다루는 시험
 
+<!-- bank:exams -->
 | 회사 | 등급 | 시험 | 문항 수 | 학습 일수 |
 |---|---|---|---|---|
-| AWS | Foundational | CLF-C02 Cloud Practitioner | 325 | 14 |
-| | | AIF-C01 AI Practitioner | 356 | 14 |
-| | | AIB-C01 AI Business Strategist | 445 | 14 |
-| | Associate | SAA-C03 Solutions Architect | 395 | 28 |
-| | | DVA-C02 Developer | 395 | 28 |
-| | | DVA-C03 Developer (new, from 2026-12-01) | 470 | 30 |
-| | | SOA-C03 CloudOps Engineer | 395 | 28 |
-| | | DEA-C01 Data Engineer | 395 | 28 |
-| | | MLA-C01 Machine Learning Engineer | 395 | 28 |
-| | | MLA-C02 Machine Learning Engineer (new, GA 2027-01-14) | 469 | 35 |
-| | Professional | SAP-C02 Solutions Architect | 396 | 35 |
-| | | SAP-C03 Solutions Architect (new, from 2026-11-17) | 509 | 38 |
-| | | DOP-C02 DevOps Engineer | 395 | 35 |
-| | | AIP-C01 Generative AI Developer | 405 | 35 |
-| | Specialty | ANS-C01 Advanced Networking | 395 | 28 |
-| | | SCS-C03 Security | 395 | 28 |
-| Palantir | Foundational | PLTR-AWARE Foundry Aware | 225 | 12 |
-| | Associate | PLTR-DE Data Engineer | 475 | 17 |
-| | | PLTR-AIE AI Engineer | 475 | 17 |
-| | | PLTR-APD Application Developer | 425 | 17 |
-| Azure | Foundational | AZ-900 Azure Fundamentals | 225 | 14 |
-| | | AI-901 Azure AI Fundamentals | 225 | 13 |
-| | | SC-900 Security, Compliance, and Identity Fundamentals | 225 | 14 |
-| | | DP-900 Azure Data Fundamentals | 225 | 14 |
-| | Associate | AZ-104 Azure Administrator | 250 | 32 |
-| | | AI-103 Azure AI Apps and Agents Developer | 243 | 20 |
-| | Expert | AZ-305 Azure Solutions Architect | 251 | 22 |
-| Google Cloud | Foundational | GCP-CDL Cloud Digital Leader | 278 | 15 |
-| | | GCP-GAIL Generative AI Leader | 274 | 15 |
-| | Associate | GCP-ACE Associate Cloud Engineer | 275 | 22 |
-| | Professional | GCP-PCA Professional Cloud Architect | 274 | 26 |
-| | | GCP-PDE Professional Data Engineer | 225 | 22 |
-| | | GCP-PSE Professional Cloud Security Engineer | 275 | 23 |
-| Databricks | Associate | DBX-DEA Data Engineer Associate | 225 | 20 |
-| | | DBX-DAA Data Analyst Associate | 225 | 17 |
-| | | DBX-MLA Machine Learning Associate | 240 | 19 |
-| | | DBX-ASD Apache Spark Developer Associate | 225 | 17 |
-| | | DBX-GAI Generative AI Engineer Associate | 225 | 19 |
-| | | DBX-CEA Context Engineer Associate | 225 | 16 |
-| | Professional | DBX-DEP Data Engineer Professional | 300 | 25 |
-| | | DBX-MLP Machine Learning Professional | 295 | 19 |
-| HashiCorp | Associate | TF-TA004 Terraform Associate (004) | 266 | 18 |
-| | | VLT-VA003 Vault Associate (003) | 253 | 15 |
-| | Professional | TF-IEP002 Terraform Infrastructure Engineer Professional (002) | 252 | 20 |
+| AWS | Foundational | CLF-C02 Cloud Practitioner | 385 | 14 |
+|  |  | AIF-C01 AI Practitioner | 416 | 14 |
+|  |  | AIB-C01 AI Business Strategist | 505 | 14 |
+|  | Associate | DEA-C01 Data Engineer – Associate | 495 | 28 |
+|  |  | SAA-C03 Solutions Architect – Associate | 495 | 28 |
+|  |  | DVA-C03 Developer – Associate (new) | 536 | 30 |
+|  |  | SOA-C03 CloudOps Engineer – Associate | 455 | 28 |
+|  |  | MLA-C01 Machine Learning Engineer – Associate | 395 | 28 |
+|  |  | MLA-C02 Machine Learning Engineer – Associate (new) | 490 | 35 |
+|  | Professional | SAP-C03 Solutions Architect – Professional (new) | 574 | 38 |
+|  |  | DOP-C02 DevOps Engineer – Professional | 455 | 35 |
+|  |  | AIP-C01 Generative AI Developer – Professional | 465 | 35 |
+|  | Specialty | ANS-C01 Advanced Networking – Specialty | 395 | 28 |
+|  |  | SCS-C03 Security – Specialty | 455 | 28 |
+| Palantir | Foundational | PLTR-AWARE Foundry Aware | 300 | 12 |
+|  | Associate | PLTR-DE Data Engineer – Associate | 535 | 17 |
+|  |  | PLTR-AIE AI Engineer – Associate | 535 | 17 |
+|  |  | PLTR-APD Application Developer – Associate | 485 | 17 |
+| Azure | Foundational | AZ-900 Azure Fundamentals | 285 | 14 |
+|  |  | AI-901 Azure AI Fundamentals | 285 | 13 |
+|  |  | SC-900 Security, Compliance, and Identity Fundamentals | 285 | 14 |
+|  |  | DP-900 Azure Data Fundamentals | 285 | 14 |
+|  | Associate | AZ-104 Azure Administrator – Associate | 310 | 32 |
+|  |  | AI-103 Azure AI Apps and Agents Developer – Associate | 303 | 20 |
+|  | Expert | AZ-305 Azure Solutions Architect – Expert | 311 | 22 |
+| Google Cloud | Foundational | GCP-CDL Cloud Digital Leader | 338 | 15 |
+|  |  | GCP-GAIL Generative AI Leader | 340 | 15 |
+|  | Associate | GCP-ACE Associate Cloud Engineer | 335 | 22 |
+|  | Professional | GCP-PCA Professional Cloud Architect | 334 | 26 |
+|  |  | GCP-PDE Professional Data Engineer | 285 | 22 |
+|  |  | GCP-PSE Professional Cloud Security Engineer | 335 | 23 |
+| Databricks | Associate | DBX-DEA Data Engineer Associate | 285 | 20 |
+|  |  | DBX-DAA Data Analyst Associate | 285 | 17 |
+|  |  | DBX-MLA Machine Learning Associate | 300 | 19 |
+|  |  | DBX-GAI Generative AI Engineer Associate | 285 | 19 |
+|  |  | DBX-CEA Context Engineer Associate | 285 | 16 |
+|  |  | DBX-ASD Associate Developer for Apache Spark | 285 | 17 |
+|  | Professional | DBX-DEP Data Engineer Professional | 360 | 25 |
+|  |  | DBX-MLP Machine Learning Professional | 355 | 19 |
+| HashiCorp | Associate | TF-TA004 Terraform Associate (004) | 326 | 18 |
+|  |  | VLT-VA003 Vault Associate (003) | 313 | 15 |
+|  | Professional | TF-IEP002 Terraform Infrastructure Engineer Professional (002) | 312 | 20 |
+
+은퇴한 시험(Archive 탭에 남아 있음): DVA-C02 (2026-11-30), SAP-C02 (2026-11-16)
+<!-- /bank:exams -->
 
 여러 시험에 공통으로 쓰이는 문항이 있어 시험별 합계는 전체 고유 문항 수보다 많습니다. Palantir는 섹션 비중을
 공개하지 않아 모든 섹션을 같은 비중으로 다루고, Azure는 비중을 범위로 공개해 모의고사는 그 중간값을 씁니다. Google Cloud는

@@ -109,5 +109,7 @@ answer), stem length. `python3 tools/qgen/length_bias.py <batch>` lists the ques
   same folder); write: `... ingest <batch>`
 - Docs for writers/reviewers: `python3 tools/learn_fetch.py [--grep "<terms>"] <url>` (shared text cache in
   ~/.cache/cert-bank-docs; batches list their pages as `# src: <url>` lines so reviewers reuse them)
-- Tests (all must pass before commit):
-  `node tools/mock_unit_test.mjs && python3 tools/study_test.py && python3 tools/mock_e2e_test.py && python3 tools/mock_link_test.py && python3 tools/bookmark_backup_test.py && python3 tools/loading_perf_test.py && python3 tools/domain_filter_test.py && python3 tools/vendor_tabs_test.py && python3 tools/explain_format_test.py && python3 tools/data_scope_test.py && python3 tools/changes_test.py && python3 tools/resume_test.py && python3 tools/support_test.py && python3 tools/site_test.py && python3 tools/diagrams/scroll_ui_test.py && python3 tools/diagrams/check.py && python3 tools/diagrams/site_test.py`
+- Tests (all must pass before commit): `python3 tools/run_tests.py` (every suite, 4 in parallel, ~80 s; a suite that
+  fails is retried once alone and reported FLAKY if it then passes; `-j 1` runs them in order; words after it pick suites).
+  The suite list lives in `tools/run_tests.py`. GitHub Actions (`.github/workflows/tests.yml`) runs the same on every PR,
+  push to main and daily; add a new suite to `SUITES` there.
