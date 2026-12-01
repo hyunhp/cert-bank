@@ -93,6 +93,9 @@ Detailed explanations (see `tools/qgen/batches/ANS-C01/e01.txt` for the referenc
 - Multi-answer questions: `W:` has one entry per correct option, one per line, like `X:`
   (`W: A=Name: why` / `D=Name: why`).
 - Never refer to options by letter in the text ("option B"): ingest reorders choices.
+- Service names (owner 2026-12-01): stems and options use the name the exam's current guide uses (a guide without the
+  service: current docs name); explanations mention a rename once as `<guide name> (now <docs name>)`. Per-exam list:
+  `tools/qgen/cues/renames-2026-11.json` `_wording`.
 - Rewrite an existing question's explanation with an explain-only batch
   `tools/qgen/batches/<EXAM>/eNN.txt` using `@ Q001592 explain` blocks (G/W/X/T; X letters are the
   published letters). Ingest never replaces a detailed explanation with a short one.
