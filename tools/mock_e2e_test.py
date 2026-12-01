@@ -70,6 +70,15 @@ with sync_playwright() as p:
     dom_total = sum(int(t.split("/")[1].split(" ")[0]) for t in pg.locator(".dom .top span:last-child").all_inner_texts() if "/" in t)
     ok("domain totals add up to 20", dom_total == 20, dom_total)
     ok("active state cleared", state(pg) is None)
+    # share: LinkedIn share-offsite with the exam hub URL (has a share card); score line goes to the clipboard
+    ctx.grant_permissions(["clipboard-read", "clipboard-write"])
+    ctx.route("**/www.linkedin.com/**", lambda r: r.fulfill(status=200, body="ok"))  # offline: answer the popup locally
+    with pg.expect_popup() as pop:
+        pg.click('[data-share="linkedin"]')
+    share_url = pop.value.url; pop.value.close()
+    ok("Share on LinkedIn opens share-offsite with the SAA-C03 hub", "linkedin.com/sharing/share-offsite" in share_url and "exams%2Fsaa-c03%2F" in share_url, share_url)
+    ok("score line copied for the post", "I scored 60% on a SAA-C03" in pg.evaluate("navigator.clipboard.readText()"))
+    ok("results link the weekly newsletter", pg.locator('.mk .share a[href*="linkedin.com/newsletters/"]').count() == 1)
     ok("results offer a weakest-domain shortcut", pg.locator("[data-practice]").count() == 1)
     ok("results show the readiness checklist", pg.locator(".readiness .rdy li").count() == 2 and "Not yet" in pg.inner_text(".readiness"), pg.inner_text(".readiness")[:200])
     ok("a short practice does not count toward readiness", pg.inner_text(".readiness").count("0/3") == 2, pg.inner_text(".readiness")[:200])

@@ -23,6 +23,7 @@ from guides import Guides, KINDS, TXT  # noqa: E402
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 BASE = "https://hyunhp.github.io/cert-bank/"
 SITE = "cert-bank"
+NEWSLETTER = "https://www.linkedin.com/newsletters/cert-bank-weekly-7528622456962437120/"  # LinkedIn newsletter (footer, about); same URL in index/study/support.html and js/mock.js
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 LEVELS = [("foundational", "Foundational"), ("associate", "Associate"), ("professional", "Professional"),
           ("expert", "Expert"), ("specialty", "Specialty")]
@@ -75,13 +76,13 @@ def slug(code):
 # ---------------------------------------------------------------- page frame
 UI = {
     "en": {"exams": "Exams", "bank": "Question bank", "study": "Study plans", "bank_s": "Bank", "study_s": "Study", "skip": "Skip to main content", "guides": "Guides", "about": "About",
-           "contact": "Contact", "privacy": "Privacy", "support": "Support", "support_l": "Support this site", "source": "Source on GitHub",
+           "contact": "Contact", "privacy": "Privacy", "support": "Support", "support_l": "Support this site", "source": "Source on GitHub", "news": "Weekly newsletter",
            "free": '<b>Every question here is free and will stay free.</b> No ads, no sign-up. If the site helped you, '
                    '<a href="{up}support.html">a coffee keeps new questions coming</a> (optional).',
            "fine": "Unofficial study material. Not affiliated with or endorsed by AWS, Palantir, Microsoft, Google, "
                    "Databricks or HashiCorp. Exam names belong to their owners."},
     "ko": {"exams": "시험", "bank": "문제은행", "study": "학습 계획", "bank_s": "문제은행", "study_s": "학습", "skip": "본문으로 건너뛰기", "guides": "가이드", "about": "소개",
-           "contact": "문의", "privacy": "개인정보", "support": "후원", "support_l": "사이트 후원하기", "source": "GitHub 소스",
+           "contact": "문의", "privacy": "개인정보", "support": "후원", "support_l": "사이트 후원하기", "source": "GitHub 소스", "news": "주간 뉴스레터",
            "free": '<b>모든 문제는 앞으로도 무료입니다.</b> 광고도 가입도 없습니다. 도움이 되셨다면 '
                    '<a href="{up}support.html">커피 한 잔으로 응원</a>해 주세요(선택).',
            "fine": "비공식 학습 자료입니다. AWS, Palantir, Microsoft, Google, Databricks, HashiCorp와 제휴하거나 "
@@ -147,7 +148,7 @@ def page(title, desc, path, body, depth, crumbs=(), lang="en", alternates=None, 
 </main>
 <footer class="gf"><div class="gf-in">
   <p class="gf-support">{t["free"].format(up=up)}</p>
-  <p class="gf-links"><a href="{up}about.html">{t["about"]}</a><a href="{up}contact.html">{t["contact"]}</a><a href="{up}privacy.html">{t["privacy"]}</a><a href="{up}support.html">{t["support"]}</a><a href="https://github.com/hyunhp/cert-bank">{t["source"]}</a></p>
+  <p class="gf-links"><a href="{up}about.html">{t["about"]}</a><a href="{up}contact.html">{t["contact"]}</a><a href="{up}privacy.html">{t["privacy"]}</a><a href="{up}support.html">{t["support"]}</a><a href="{NEWSLETTER}" rel="noopener">{t["news"]}</a><a href="https://github.com/hyunhp/cert-bank">{t["source"]}</a></p>
   <p class="gf-fine">{t["fine"]}</p>
 </div></footer>
 </body>
@@ -405,6 +406,7 @@ Exam names and codes belong to their owners. Always check the vendor's official 
 price and policies before you book.</p>
 
 <h2>Support</h2>
+<p>New questions, new exam versions and retirement dates go out every week in the <a href="https://www.linkedin.com/newsletters/cert-bank-weekly-7528622456962437120/" rel="noopener">cert-bank weekly newsletter</a> on LinkedIn.</p>
 <p>The site runs on voluntary support. If it helped you, <a href="support.html">a coffee</a> keeps new questions coming.
 It unlocks nothing extra: everyone gets the same site.</p>
 """
