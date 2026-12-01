@@ -1,0 +1,196 @@
+# DEA-C01 lambda-timeout 2026-12 (explain-only; X letters are the published ones): the Lambda quota page now lists a
+# 1,800-second (30-minute) function timeout (5,400 s for Managed Instances async/ESM); explanations said 15 minutes / 900 s.
+# Keys unchanged. Cue file: tools/qgen/cues/lambda-timeout-2026-12.json
+# src: https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html
+
+@ Q000256 explain
+G: ## Why a sleep loop is expensive
+Lambda bills for the time the function runs, measured in milliseconds, multiplied by the memory configured. A function that sleeps between polls is billed for the whole sleep, and a single Lambda invocation can run at most 30 minutes (1,800 seconds), so a loop cannot run forever anyway.
+## Amazon EventBridge Scheduler
+EventBridge Scheduler is a serverless scheduler that invokes a target on a schedule:
+- **Rate expressions** such as `rate(15 minutes)`.
+- **Cron expressions** such as `cron(0/15 * * * ? *)` with a time zone.
+- **One-time** schedules at a set date and time.
+It can call more than 200 AWS services, including Lambda, with a retry policy and an optional dead-letter queue. The function then does one poll, stores the result and exits, so you pay only for a few seconds every 15 minutes.
+W: EventBridge Scheduler: a `rate(15 minutes)` schedule invokes the function only when work is due, so each run is short and nothing is billed while waiting.
+X: A=15-minute timeout with a sleep loop: the function would still be billed for all the sleeping time, and no invocation can outlast the 30-minute maximum, so the loop would be killed anyway.
+C=RDS stored procedure: a database is not a scheduler for external API calls; it adds an always-on database cost, and calling HTTP APIs from inside RDS is limited and awkward.
+D=S3 Transfer Acceleration: it speeds up long-distance uploads to S3 through edge locations; it has nothing to do with running code on a schedule.
+T: Schedule short invocations with EventBridge Scheduler instead of keeping a Lambda function awake to wait.
+
+@ Q000267 explain
+G: ## Transient clusters
+Amazon EMR runs open-source frameworks such as Apache Spark on managed clusters. A **transient cluster** is created for a job, runs its steps and terminates automatically when the steps finish, so nothing is billed between nightly runs. **EMR Serverless** goes further: you submit a Spark job and pay only for the vCPU, memory and storage it uses, with no cluster to size.
+Both keep full Spark control: custom JARs, `spark-submit` parameters, and Spark configuration such as `spark.sql.shuffle.partitions`.
+## Spot Instances
+Spot Instances use spare EC2 capacity at a large discount compared with On-Demand. They can be reclaimed with a two-minute warning, so a common pattern is On-Demand for the primary node and part of the core capacity, and Spot for task nodes through instance fleets with several instance types.
+Example: a 40 TB nightly job runs for 2 hours on a transient cluster, with most task capacity on Spot, and the cluster disappears when it finishes.
+W: Transient EMR or EMR Serverless with Spot: the job keeps custom JARs and Spark tuning, compute exists only while the job runs, and Spot capacity lowers the cost further.
+X: A=Permanent cluster sized for peak: you pay for peak capacity 24 hours a day even though the job runs once a night, which is the most expensive choice.
+B=Load into Redshift: loading 40 TB into a warehouse for each run adds load time and storage cost and cannot run the custom Spark JARs.
+C=Lambda per file: Lambda has a 30-minute limit per invocation, limited memory and no Spark engine, so custom Spark code and tuning cannot run there, and joins or shuffles across 40 TB do not fit this model.
+T: Periodic heavy Spark jobs belong on transient EMR clusters or EMR Serverless (with Spot for savings), not on always-on clusters.
+
+@ Q000270 explain
+G: ## Kubernetes operators and CRDs
+Kubernetes can be extended with **custom resource definitions (CRDs)**, new object types such as `SparkApplication`, and **operators**, controllers that watch those objects and act on them. The open-source Spark operator, for example, lets you submit a `SparkApplication` YAML file and handles driver and executor pods, retries and cleanup.
+## Amazon EKS
+Amazon Elastic Kubernetes Service (EKS) is managed Kubernetes: AWS runs the control plane, and you run standard Kubernetes tooling (`kubectl`, Helm, operators, CRDs) on EC2 or Fargate nodes. EMR on EKS can also run Spark jobs on an EKS cluster.
+Amazon ECS is also a container orchestrator, but it has its own task and service model, not the Kubernetes API, so Kubernetes operators and CRDs cannot run there.
+Example: the team installs the Spark operator with Helm on EKS and submits nightly jobs as `SparkApplication` resources.
+W: Amazon EKS: it provides the Kubernetes API, so existing operators and CRDs for Spark job management work unchanged.
+X: B=EMR Serverless: it runs Spark jobs without a cluster to manage, but there is no Kubernetes API, so operators and CRDs cannot be installed.
+C=Lambda container images: Lambda runs one function invocation for up to 30 minutes, with no Kubernetes API, and does not suit distributed Spark jobs.
+D=ECS with Fargate: ECS is simpler but uses its own orchestration API, not Kubernetes, so Kubernetes operators and CRDs cannot be used.
+T: "Kubernetes operators and CRDs" is the signal for EKS; ECS and EMR Serverless run containers or Spark without the Kubernetes API.
+
+@ Q000288 explain
+G: ## Orchestrating AWS API calls without servers
+**AWS Step Functions** runs a state machine defined in Amazon States Language. Each state does one thing, and the service keeps track of where the workflow is.
+- **Service integrations** call AWS APIs directly: optimized integrations for common services, plus AWS SDK integrations for most AWS APIs, with no Lambda code needed.
+- The **`.sync` pattern** waits for a job to finish, for example `arn:aws:states:::glue:startJobRun.sync` starts a Glue job and continues only when it completes.
+- **Retry** with `IntervalSeconds`, `MaxAttempts` and `BackoffRate` handles transient failures; a **Choice** state branches on results.
+## Example
+Call API 1, then 2 and 3; a Choice state checks a status field; the Glue task waits with `.sync`; any step failing retries with backoff before a Catch routes to an alert.
+W: Step Functions with service integrations: it sequences API calls, retries with backoff, branches with Choice states and waits for Glue with `.sync`, all as a fully managed, serverless service.
+X: A=Cron on EC2 with the CLI: this needs a server to patch and keep running, and you must hand-code retries, branching and job polling in scripts.
+B=Single sleeping Lambda: Lambda stops after at most 30 minutes, so waiting for a Glue job can exceed it, and you pay for idle time while the function sleeps.
+D=Largest MWAA environment: Airflow could orchestrate this, but MWAA runs an always-on environment that bills hourly, and the largest size adds cost with no benefit for a five-step flow.
+T: For serverless sequencing, retries, branching and waiting on AWS jobs, use Step Functions service integrations rather than scripts, sleeping functions or an Airflow environment.
+
+@ Q000305 explain
+G: ## Choosing an engine for complex transformations
+SQL is ideal for set-based logic (filters, joins, aggregations). It becomes awkward when the job needs arbitrary Python functions, loops that refine features step by step, or libraries such as NumPy.
+**PySpark** is the Python API for Apache Spark. It splits data into partitions and processes them in parallel on many executors.
+- DataFrame joins and aggregations over terabytes are distributed across the cluster.
+- Custom Python logic can run as UDFs, including pandas UDFs that process batches of rows efficiently.
+- Iterative logic is written as normal Python code that builds Spark transformations.
+## Where to run it on AWS
+- **AWS Glue**: serverless Spark jobs; you choose worker type and count, with no cluster to manage.
+- **Amazon EMR** (on EC2, on EKS, or Serverless): more control over Spark versions, configuration and instance types.
+W: PySpark on Glue or EMR: it combines Python flexibility (UDFs, iterative code, libraries) with distributed execution, so 2 TB joins are spread across many workers instead of one machine.
+X: A=Athena SQL with nested subqueries: Athena is well suited to SQL, but iterative feature logic and custom Python functions are hard or impossible to express in nested SQL, which is exactly the stated problem.
+C=A single Lambda function: one invocation is limited to 10,240 MB of memory and 30 minutes of run time, far too small to join 2 TB of data.
+D=Redshift stored procedures only: stored procedures are written in PL/pgSQL, not Python, and would first require loading all the data into Redshift, so the custom Python logic still cannot be expressed.
+T: When logic outgrows SQL and data outgrows one machine, use distributed PySpark on Glue or EMR.
+
+@ Q000366 explain
+G: ## Token-based pagination
+Many APIs return results in pages. Each response contains a slice of the data and, if more exists, a continuation token such as `nextToken`.
+- The client sends the first request without a token.
+- If the response includes `nextToken`, the client sends the next request with that token.
+- It repeats until a response arrives with no token, which means the last page has been read.
+## Example
+A loop in the Lambda function: call `GET /records`, save `items`, read `nextToken`; while the token is present, call `GET /records?nextToken=<value>` and append the results. After the loop, write the combined data to S3.
+Keep an eye on the Lambda 30-minute maximum: for very large result sets, save the last token (for example in DynamoDB) so a later invocation can continue, or move to a Step Functions loop.
+W: Loop, passing nextToken until none is returned: this reads every page the API offers and stops exactly when the API signals that no more data exists.
+X: A=API Gateway merges the pages: API Gateway fronts your own APIs; it does not call a third-party API repeatedly and combine paginated responses on your behalf.
+B=Increase the Lambda timeout: a longer timeout gives the function more time but does not make it request the next pages; without the loop it still reads only the first page.
+D=Single call, assume all data returned: the presence of `nextToken` shows the API returns partial results, so a single call silently drops every page after the first.
+T: Paginated APIs require a loop that follows the continuation token until it disappears; more time or a gateway does not fetch the missing pages.
+
+@ Q003698 explain
+G: ## From CSV to an Athena-ready table
+Athena queries data in S3 using table definitions in the **AWS Glue Data Catalog**. Queries are faster and cheaper when data is:
+- **Columnar** (Parquet), so only the needed columns are read;
+- **Partitioned**, for example `s3://lake/sales/dt=2026-09-29/`, so a filter such as `WHERE dt = '2026-09-29'` skips the other folders.
+## Doing it with a Glue ETL job
+A Glue Spark job can read CSV, write Parquet with `partitionKeys=["dt"]`, and, with `enableUpdateCatalog=True` on the sink (the `getSink` API in a script, or the equivalent option in Glue Studio), create or update the table and its partitions in the Data Catalog in the same run.
+- The job runs on serverless Glue workers, so there are no servers to provision.
+- Job bookmarks can make later runs process only new CSV files.
+## Example
+Each day's `sales.csv` is converted into `sales/dt=YYYY-MM-DD/part-0000.snappy.parquet`, and the table `lake.sales` immediately shows the new partition in Athena.
+W: (correct): Glue ETL writing partitioned Parquet and updating the catalog: one managed, serverless job converts the format, partitions the output and registers the table and partitions for Athena, with no infrastructure to run.
+X: A=Manual spreadsheet conversion: it does not produce Parquet or partitions, does not register anything in the catalog, and cannot be repeated reliably.
+B=Lambda loading everything into memory: Lambda is limited to 10 GB of memory and 30 minutes per invocation, so loading the whole dataset at once fails as data grows, and you would still write the Parquet and catalog code yourself.
+D=Custom Java on EC2: you must build, patch and scale the server and write the conversion and catalog updates, and processing one file at a time is slow.
+T: A Glue ETL job can convert, partition and catalog data in one serverless run; Lambda and EC2 require building and maintaining that logic yourself.
+
+@ Q003699 explain
+G: ## Event-driven processing of small S3 objects
+Amazon S3 can emit an event when an object is created. The event can go directly to an AWS Lambda function, an SQS queue or an SNS topic, or through Amazon EventBridge.
+- With a Lambda destination, S3 invokes the function asynchronously for each new object, typically within seconds, and the event contains the bucket and key.
+- Lambda scales automatically with the number of arriving files, and you pay only for the execution time used.
+- Light work such as schema validation, adding a lookup field and writing the result to another prefix fits well within Lambda's limits (up to 30 minutes and 10 GB of memory).
+## Example
+A file `s3://inbound/events/2026/09/29/abc.json` triggers a function that checks required fields, adds a `region` from a DynamoDB lookup, and writes `s3://curated/events/abc.json`. Invalid files are moved to an `errors/` prefix.
+W: S3 event notifications invoking Lambda: each file is processed seconds after it arrives, scaling automatically with the arrival rate and with no idle infrastructure.
+X: A=Weekly Glue job: running once a week means files wait days before processing, far from the "within seconds" requirement, even though bookmarks make each run incremental.
+B=Manual team review: people cannot react within seconds to files arriving all day, and manual steps do not scale or run consistently.
+D=Nightly EMR cluster: batching the day's files into one nightly run adds hours of delay and pays for cluster startup to process small, light workloads.
+T: Per-file processing within seconds is an event-driven pattern (S3 event to Lambda); scheduled Glue or EMR batches add hours or days of delay.
+
+@ Q003755 explain
+G: ## Serverless scheduled jobs
+A recurring job needs two pieces: something that **runs** the code and something that **starts** it on time. Using managed services for both removes servers to patch and pay for when idle.
+## Compute options for Python
+- **AWS Lambda**: runs Python code up to 30 minutes per invocation, billed per millisecond. Good for light preparation tasks.
+- **AWS Glue Python shell job**: runs a Python script with longer run times and data libraries, billed per DPU-hour for the duration. Good when the task exceeds Lambda limits.
+## Scheduling
+**Amazon EventBridge Scheduler** invokes targets on cron or rate expressions, for example `cron(0 2 * * ? *)` for 02:00 UTC daily, with time zone support, retries and a dead-letter queue. It can target Lambda or start a Glue job through the API. Glue also has its own scheduled triggers.
+W: A=EventBridge Scheduler: a fully managed scheduler that reliably starts the job every day with no cron host to maintain.
+E=Lambda or Glue Python shell: serverless compute that runs the Python preparation logic only when invoked, with nothing to manage between runs.
+X: B=Always-on EC2 with cron: the instance runs and bills 24 hours a day for a short daily job, and you must patch, monitor and recover it yourself.
+C=Manual laptop run: it depends on a person being available, is not automated at all, and moves data processing onto an unmanaged device.
+D=Redshift running the Python: Redshift is a data warehouse for SQL; it is not a general-purpose runner for scheduled Python scripts.
+T: Pair a managed scheduler (EventBridge Scheduler) with serverless compute (Lambda or Glue Python shell) for recurring jobs; cron on EC2 means managing a server.
+
+@ Q003779 explain
+G: ## Lambda limits for file processing
+An AWS Lambda function has a configurable timeout of up to 30 minutes and memory of up to 10,240 MB. CPU power scales with the memory setting, so more memory often makes a function run faster, not just hold more.
+- For files that finish close to the limit, raising timeout and memory, and using ephemeral `/tmp` storage when needed, is often enough.
+- For files that can take longer than 30 minutes or need distributed processing, the S3 event should start a job on a service without that limit, such as an AWS Glue job or an Amazon ECS task on AWS Fargate, often via Step Functions.
+## Example
+A function set to 60 seconds and 512 MB times out on 3 GB CSV files. Raising it to 5 minutes and 4 GB solves most cases, and files above a size threshold are handed to a Glue job.
+W: More timeout and memory, or Glue or Fargate: this gives large files the time and CPU they need, and moves work that exceeds Lambda's limits to a service designed for longer jobs.
+X: B=Disable notifications for large files: S3 event notification filters match only key prefix and suffix, not object size, and skipping large files would simply leave data unprocessed.
+C=Shorter timeout: the function would fail sooner and more often on large files; failing faster does not process any more data.
+D=Remove error handling: error handling takes negligible time, and removing it only hides failures while the function still exceeds its timeout.
+T: Fix Lambda timeouts on large files by giving the function more time and memory or moving the work to Glue or Fargate, not by skipping or hiding failures.
+
+@ Q003810 explain
+G: ## AWS Glue Spark jobs for large batch joins
+AWS Glue runs Apache Spark serverlessly: you supply a script (or build it visually in Glue Studio), choose a worker type and count, and Glue provisions, scales and tears down the compute.
+- Spark splits the 5 TB of S3 data across many workers and joins it with the dimension table in parallel; a small dimension can be broadcast to every worker.
+- Output is written directly as Parquet, partitioned for example by `dt`, to S3 and registered in the Data Catalog.
+- Jobs are scheduled with Glue triggers or workflows, EventBridge or Step Functions, and auto scaling adds or removes workers as needed.
+Example: a nightly Glue job with 40 G.2X workers reads the day's clickstream, joins it to `dim_customer` and writes Parquet partitions in well under an hour.
+W: Glue Spark job: serverless, distributed Spark handles a multi-terabyte join, writes Parquet natively, and runs on a schedule with no clusters to manage.
+X: B=Manual Athena console run: Athena could run the SQL, but a manual run is not an automated daily pipeline; someone has to start it every day and it has no retries or dependencies.
+C=RDS stored procedure: the S3 data would first have to be loaded into the database; a single RDS instance is not built to process 5 TB joins and write Parquet to S3.
+D=Single Lambda function: Lambda runs for at most 30 minutes with limited memory and local storage, so one function cannot join 5 TB of data.
+T: Large scheduled serverless joins that write Parquet fit Glue Spark; Lambda limits, manual Athena runs and RDS procedures do not.
+
+@ Q004128 explain
+G: ## Service integration patterns in Step Functions
+A Task state can call another AWS service in three ways:
+- **Request Response** (`arn:aws:states:::glue:startJobRun`): starts the job and moves on immediately.
+- **Run a Job** (`.sync`, for example `arn:aws:states:::glue:startJobRun.sync`): starts the job and **waits until it finishes**, then passes on success or raises an error on failure. Step Functions does the status tracking for you.
+- **Wait for Callback** (`.waitForTaskToken`): pauses until some external code calls `SendTaskSuccess` or `SendTaskFailure` with the token.
+## Why .sync fits long jobs
+Standard workflows can run up to one year, so a three-hour Glue job is fine. With `.sync` the Task state stays open until the run ends: no Wait state, no polling Lambda, no loop of transitions.
+Example: `"Resource": "arn:aws:states:::glue:startJobRun.sync", "Parameters": {"JobName": "nightly-etl"}`, with Retry and Catch on the same state.
+W: .sync Run a Job integration: Step Functions starts the Glue run and tracks it to completion itself, so the Wait state, the polling Lambda and their transitions disappear.
+X: A=Express workflow: runs for at most five minutes and does not support the .sync or callback patterns, so it cannot wait on a three-hour job.
+B=Single polling Lambda: Lambda stops after at most 30 minutes, so it cannot wait for a three-hour job, and polling code would still exist.
+D=waitForTaskToken: requires the Glue script to receive the token and call SendTaskSuccess itself, adding custom code to every job; .sync already handles Glue natively.
+T: To wait for a Glue job in Step Functions, use the .sync integration; callbacks need custom code and Express cannot wait for long jobs.
+
+@ Q004134 explain
+G: ## Loading vs streaming
+`get_object` returns a `StreamingBody`. Calling `.read()` pulls the **entire object into memory** at once, and parsing it into Python objects needs even more. Memory use grows with file size, so larger files eventually fail.
+Streaming processes data in pieces:
+- `for line in obj["Body"].iter_lines(): record = json.loads(line)` handles one record at a time.
+- `iter_chunks()` gives fixed-size byte chunks for other formats.
+- Results are buffered and flushed in batches (for example every 10,000 records via a multipart upload or Firehose).
+Memory then stays roughly constant regardless of file size.
+## Lambda limits that matter
+- Memory: up to 10,240 MB.
+- `/tmp` ephemeral storage: up to 10,240 MB.
+- Timeout: up to 30 minutes (1,800 seconds), so throughput also matters; if files grow beyond what one invocation can process in time, split the work or move to Glue.
+Example: a 12 GB file read line by line uses a few hundred MB of memory.
+W: Stream with iter_lines: each record is read, transformed and written without holding the file in memory, so memory no longer grows with file size.
+X: A=Maximum memory with read(): 10,240 MB is still smaller than a 12 GB file plus its parsed objects, and files keep growing, so the failure only moves.
+B=Download to /tmp: ephemeral storage tops out at 10,240 MB, so a 12 GB object does not fit on disk either.
+C=Longer timeout: the failure is memory exhaustion, not running out of time; more time does not make the file fit.
+T: For large S3 objects in Lambda, stream records instead of reading the whole body; more memory or /tmp is capped at about 10 GB.

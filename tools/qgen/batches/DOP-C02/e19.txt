@@ -1,0 +1,46 @@
+# DOP-C02 lambda-timeout 2026-12 (explain-only; X letters are the published ones): the Lambda quota page now lists a
+# 1,800-second (30-minute) function timeout (5,400 s for Managed Instances async/ESM); explanations said 15 minutes / 900 s.
+# Keys unchanged. Cue file: tools/qgen/cues/lambda-timeout-2026-12.json
+# src: https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html
+
+@ Q001219 explain
+G: ## The manual approval action
+CodePipeline has a built-in **Manual approval** action. When the pipeline reaches it, the stage pauses until someone approves or rejects.
+- **Notification**: the action can publish to an SNS topic, which emails or chats the approvers.
+- **Review URL and comments**: you can set a URL (such as the staging site) and instructions that appear in the notification and in the console.
+- **Who may approve**: approving calls `codepipeline:PutApprovalResult`. Grant that action, scoped to the pipeline's ARN, only to the release-manager group's IAM role or policy.
+- **Timeout**: by default an approval that nobody acts on fails after 7 days. The approval action's declaration can set a shorter timeout (`timeoutInMinutes`, which applies only to manual approval actions), such as 3 days; alternatively, a small scheduled automation can reject stale approvals with `PutApprovalResult`.
+Example: stage `Approve` sits between `DeployStaging` and `DeployProd`, and SNS sends the staging URL to the release managers.
+W: Manual approval with SNS and IAM-scoped approvers: it is the native pause point in CodePipeline, shows the reviewer the staging URL, restricts approval through IAM, and has a built-in expiry that can be set to 3 days.
+X: A=Lambda sleeping until a DynamoDB flag: a Lambda invocation runs for at most 30 minutes, so it cannot wait days, and you would rebuild notifications, permissions and expiry yourself.
+B=CodeBuild polling a ticket: it pays for build compute while waiting, needs custom ticket integration, and approval rights would live in the ticket system instead of IAM.
+C=Step Functions wait with no timeout: it adds a state machine and custom action for something built in, and "no timeout" directly contradicts the requirement that approvals expire.
+T: Human sign-off in CodePipeline → the Manual approval action (SNS, review URL, IAM on PutApprovalResult); custom sleep or polling steps rebuild it worse.
+
+@ Q001222 explain
+G: ## What changes when leaving Jenkins
+A self-managed Jenkins setup means patching the controller, managing agents, plugins and disk space. The AWS-native replacement splits that work between managed services:
+- **CodePipeline** models the flow: source, build, test, approval and deploy stages, which correspond to the stages in a `Jenkinsfile`.
+- **CodeBuild** runs the commands in fresh managed containers, driven by a `buildspec.yml` with phases such as `install`, `pre_build`, `build` and `post_build`.
+## Keeping test logic with little rework
+Most Jenkins stages already call scripts or tools (`mvn test`, `npm test`, `pytest`). Those commands move into buildspec phases largely unchanged; what is rewritten is only the orchestration around them.
+Example: a Jenkins stage `sh 'npm ci && npm test'` becomes `build: commands: - npm ci - npm test` in a CodeBuild project used by the pipeline's Test stage.
+W: (correct): Translate Jenkins logic into buildspec commands and CodePipeline stages: the existing test commands are reused inside CodeBuild, while the managed services remove the servers the team had to operate.
+X: A=CodeStar converting Jenkinsfiles: CodeStar never offered Jenkinsfile conversion, and the service has been discontinued, so no automatic "no changes" migration exists.
+C=Jenkins controller inside CodeBuild: CodeBuild runs short-lived build containers with a maximum timeout, not a long-running server, and the team would still own the Jenkins controller, plugins and configuration.
+D=Lambda functions for every stage: Lambda stops after at most 30 minutes and has no build environment, artifact handling or pipeline orchestration, so test suites would have to be rewritten and chained by hand.
+T: Moving off Jenkins means reusing the test commands in buildspec files and rebuilding the flow as CodePipeline stages; there is no automatic converter.
+
+@ Q001288 explain
+G: ## Step Functions for human-in-the-loop remediation
+A **Standard workflow** can run for up to one year, records every state transition in its execution history, and runs each step exactly once, which suits audited remediation.
+## Waiting for approval with a task token
+- A task state using `.waitForTaskToken`, for example on `arn:aws:states:::sns:publish.waitForTaskToken`, sends a message that includes `$$.Task.Token` to the owner and pauses.
+- The approval link calls `SendTaskSuccess` or `SendTaskFailure` with that token.
+- Set `TimeoutSeconds: 14400` (4 hours); a `Catch` for `States.Timeout` moves to a Lambda task that revokes the inbound rule with `RevokeSecurityGroupIngress`, and a `Choice` state after the callback branches on the approval result.
+The trigger can be an EventBridge rule on the Config compliance change event, which starts the execution.
+W: (correct): Standard workflow with waitForTaskToken, Choice and revoke task: it waits hours for a callback, branches on approval or timeout, runs the Lambda revoke, and keeps a full audit trail in the execution history.
+X: B=Express workflow: Express workflows run for at most 5 minutes and do not support the `.waitForTaskToken` pattern, so a 4-hour approval wait is impossible.
+C=Lambda sleeping 4 hours: a Lambda invocation has a 30-minute maximum timeout, and one function would hide the steps from any audit trail.
+D=EventBridge plus Lambda retries: retries repeat a failed invocation after errors; they are not an approval wait, and no callback path or audit history exists.
+T: Long human-approval waits with audit history → Standard workflow and task tokens; Express and Lambda are limited to minutes.

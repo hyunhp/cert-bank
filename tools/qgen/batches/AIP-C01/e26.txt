@@ -1,0 +1,104 @@
+# AIP-C01 lambda-timeout 2026-12 (explain-only; X letters are the published ones): the Lambda quota page now lists a
+# 1,800-second (30-minute) function timeout (5,400 s for Managed Instances async/ESM); explanations said 15 minutes / 900 s.
+# Keys unchanged. Cue file: tools/qgen/cues/lambda-timeout-2026-12.json
+# src: https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html
+
+@ Q001426 explain
+G: ## Pausing Step Functions for a human
+Step Functions supports a callback pattern with the `.waitForTaskToken` suffix on a task.
+- The task sends a unique **task token** to another service, for example a Lambda function that emails the reviewer through Amazon SNS or opens an item in an approval UI.
+- The execution pauses without polling or paying for compute while it waits; a Standard workflow can wait up to a year, and you can set a `HeartbeatSeconds` or timeout.
+- The reviewer's approve or reject action calls `SendTaskSuccess` or `SendTaskFailure` with the token, usually through Amazon API Gateway and Lambda, and the execution resumes on the matching branch.
+The execution history records every state, input, output and timestamp, which provides the audit trail.
+Example: a Choice state sends refunds under $200 straight to the refund task and larger ones to the approval task first.
+W: waitForTaskToken callback: the workflow truly pauses before the refund executes, resumes only on the reviewer's explicit decision, and Step Functions keeps a complete execution history for auditing.
+X: A=Lambda polling DynamoDB every second: a function cannot wait for hours or days (a Lambda invocation stops after at most 30 minutes), and constant polling wastes invocations; the built-in callback makes this unnecessary.
+B=Stricter prompt threshold, no human: leadership explicitly requires human review, and a prompt instruction is not an enforceable control against model mistakes or prompt injection.
+D=Execute first, email afterward: the money has already moved, so this is after-the-fact notification, not approval before the action.
+T: For human approval inside Step Functions, pause with a task token and resume on a callback, instead of polling, prompting or notifying after the action.
+
+@ Q001476 explain
+G: ## Why a workflow engine for document pipelines
+A claim goes through several steps that call different services and can take minutes, or hours if a person must review it. You need each step's status, retries when a service throttles, and a clear path when something fails.
+**AWS Step Functions** runs such steps as a state machine:
+- **Standard workflows** can run for up to one year, keep a full execution history and show every step's input, output and status in the console.
+- Each task can have `Retry` and `Catch` rules, for example retrying Textract on throttling and routing failures to a review queue.
+- Service integrations call **Amazon Textract** (text extraction), **Amazon Comprehend** (PII detection) and **Amazon Bedrock** (classification) directly or through Lambda.
+Example flow: extract text, redact PII, classify claim type, then a `Choice` state sends it to the auto, home or fraud adjuster queue.
+W: Step Functions Standard workflow: it chains extraction, redaction, classification and routing with per-step retries and error handling, supports long-running executions and shows the status of every stage for each claim.
+X: A=Single synchronous Lambda: a Lambda invocation stops after at most 30 minutes, a failure in one step restarts everything, and there is no built-in per-stage status to see where a claim is.
+B=Kinesis Data Streams per step: a stream moves records in order but has no concept of workflow state, branching or per-step error paths, and shards are not processing stages. You would have to build all the orchestration yourself.
+D=Manual routing by an administrator: it is slow, inconsistent and does not scale, and it drops the automated classification the enhancement is meant to deliver.
+T: Multi-step, long-running processing with visible status and retries → Step Functions Standard, not one big Lambda or a data stream.
+
+@ Q001543 explain
+G: ## Real-time versus batch inference
+Real-time calls (`InvokeModel`, `Converse`) fit requests where a user waits. For a large offline job, calling them yourself means managing concurrency, request and token quotas, throttling, retries and failures.
+**Amazon Bedrock batch inference** is built for this:
+- Write the 500,000 prompts as JSONL records in Amazon S3.
+- Start a job with `CreateModelInvocationJob`, pointing to the input and output S3 locations.
+- Bedrock processes the records asynchronously and writes results back to S3; supported models are billed at a discount of about 50% compared with on-demand.
+## Example
+Submit the review file in the evening; the next morning the output files hold one sentiment result per review, ready for Athena or a data pipeline. No servers or retry logic are needed.
+W: Bedrock batch inference: the job is large, offline and has an overnight deadline, which is exactly the batch use case, and it costs less per token than on-demand calls.
+X: A=Synchronous loop in one Lambda function: a Lambda invocation runs at most 30 minutes and a sequential loop is far too slow for 500,000 calls, so the job would need complex chunking and still pay full price.
+C=Response streaming: streaming shows partial output sooner for interactive users; each request still takes the same total time and is billed the same.
+D=Raise quotas and send everything concurrently: the team must handle throttling and retries itself, quota increases are not guaranteed, and every token is billed at the on-demand price.
+T: Large offline scoring jobs belong in Bedrock batch inference, which is cheaper and removes concurrency management; streaming and brute-force concurrency do not.
+
+@ Q001975 explain
+G: ## What agent hosting needs
+A production agent is not a short request-response call. It may run tool loops for a long time, must keep one user's context away from another's, and should remember facts about a user across sessions.
+## Amazon Bedrock AgentCore
+- **AgentCore Runtime** is a serverless host for agents built with any framework (for example LangGraph, CrewAI or Strands Agents). Each session runs in its own isolated microVM, and sessions can run for hours (up to 8 hours), well beyond typical function limits.
+- **AgentCore Memory** provides short-term memory (events within a session) and long-term memory, where strategies extract facts such as user preferences and make them available in later sessions.
+Example: a user says "I prefer aisle seats" on Monday; on Friday, a new session retrieves that preference from long-term memory.
+W: AgentCore Runtime plus Memory: Runtime hosts the open-source agent serverlessly with long-running, per-session isolation, and Memory stores preferences across sessions, so no servers or container orchestration are needed.
+X: A=Lambda with /tmp: a Lambda invocation runs at most 30 minutes (90 minutes only for Lambda Managed Instances functions invoked asynchronously), and `/tmp` is ephemeral per execution environment, so it cannot reliably hold tasks of over an hour or durable per-user memory.
+C=EC2 Auto Scaling with sticky sessions: the team would manage servers, in-memory state is lost when an instance is replaced, and users share instances without session isolation.
+D=Step Functions Express per step: Express workflows run for at most 5 minutes, execution input is not durable user memory, and it is not a runtime for an existing agent framework.
+T: For long-running, isolated agent sessions with cross-session memory and no infrastructure, use AgentCore Runtime with AgentCore Memory rather than Lambda, EC2 or Express workflows.
+
+@ Q002895 explain
+G: ## Hosting your own model with custom inference
+When a team fine-tunes an open-source model and needs its own inference code (custom pre- and post-processing, a specific serving library, special batching), it needs a platform that runs a container of its choice on GPU hardware.
+**Amazon SageMaker AI real-time endpoints** provide this.
+- You bring a **custom container** (or extend an AWS large model inference container) that includes your model server and code.
+- You choose the instance type, including GPU instances such as `ml.g5` or `ml.p4d`.
+- **Auto scaling** (Application Auto Scaling) adds or removes instances based on metrics such as invocations per instance or GPU utilization.
+- The endpoint serves low-latency HTTPS requests through `InvokeEndpoint`.
+Example: a Llama-based model fine-tuned on support data runs in a container with custom tokenization and output filtering on `ml.g5.2xlarge` instances scaling from 2 to 8.
+W: SageMaker AI real-time endpoint with a custom container: it combines your own inference code, GPU instance types and auto scaling in one managed hosting option.
+X: A=Lambda on CPU only: Lambda offers no GPUs, limits memory and package size, and caps runs at 30 minutes, so large fine-tuned models serve slowly or not at all.
+B=Bedrock on-demand base model: it serves the provider's base model through a managed API; you cannot run your own inference code or load your own fine-tuned open-source weights this way.
+D=S3 static website hosting: S3 only serves files; it can store model artifacts but cannot execute a model or any inference code.
+T: Custom containers plus GPUs plus auto scaling points to SageMaker AI endpoints; managed base-model APIs and serverless CPU functions cannot run custom model serving.
+
+@ Q002904 explain
+G: ## Orchestrating a multi-step document workflow
+The workflow has several ordered steps (extract, classify, summarize), each of which can fail and need retries, plus a **human review** step that may take hours or days for low-confidence results.
+**AWS Step Functions** fits this shape.
+- Each step is a state that calls a service, for example Amazon Textract for extraction and Amazon Bedrock for classification and summarization, with built-in retries and error handling.
+- A **Choice** state checks the confidence score and routes low-confidence documents to review.
+- The review state uses the **wait for task token** pattern (`.waitForTaskToken`): Step Functions passes a token to a review task (for example a queue or a review app) and pauses. When the reviewer finishes, the app calls `SendTaskSuccess` with the token, and the workflow continues.
+- Standard workflows can run for up to one year, so long reviews are not a problem, and each run has a visual execution history.
+W: Step Functions with a task token for human review: it orchestrates the steps with retries and pauses the execution cheaply until a reviewer responds, however long that takes.
+X: B=Single Lambda running for days: a Lambda invocation stops after at most 30 minutes, so it cannot wait for humans or run for days.
+C=Monthly cron job: processing once a month delays every document by weeks and still provides no mechanism for pausing on human review.
+D=Synchronous API held open until review: clients and API front ends time out long before a human finishes a review, and holding connections for hours is fragile and wasteful.
+T: Multi-step AI processing with a human approval pause is a Step Functions workflow using a task token, not a long-running function or connection.
+
+@ Q004438 explain
+G: ## Two human-in-the-loop options in Bedrock Agents
+- **User confirmation** asks the end user of the agent to confirm or deny an action before the agent runs it. It suits cases where the person chatting is the right approver.
+- **Return of control** hands the function call details back to the application instead of running a Lambda function. The application decides how to run it, including routing it to other people, then returns the results so that the agent continues.
+## Choosing
+When the approver is a different person and the wait is long, the workflow belongs in the application, which can persist state and wait.
+Example: the agent returns `cancelPolicy(policyId="P-7781")`; the application opens an approval task in the back-office system, stores the session ID, and calls the agent again with the approved or rejected outcome hours later.
+## Availability note
+Amazon Bedrock Agents (now Amazon Bedrock Agents Classic) closed to new customers on 2026-07-30. Existing customers can keep using it, including user confirmation and return of control, and AWS points new agent builds to Amazon Bedrock AgentCore, where the deployed agent code implements the approval pause. Exam questions may still name Bedrock Agents.
+W: Return of control: it lets the application run its own approval workflow with the right approver and time budget, then resume the agent with the result, while the agent never executes the cancellation directly. It remains the answer the exam expects.
+X: A=Prompt instruction: a prompt is not an enforced control, and the model can be manipulated to ignore it, so cancellation authority would still rest on model behavior.
+B=User confirmation: it asks the customer, who is not the licensed approver the policy requires. It is right for end-user consent, not for internal authorization.
+D=Longer Lambda timeout: Lambda's maximum duration is 30 minutes, which an approval can easily exceed, and holding a function open for a human is fragile and costly.
+T: Use user confirmation when the chat user should approve, and return of control when another person or process must authorize before the action runs.
