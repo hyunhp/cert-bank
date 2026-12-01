@@ -6,6 +6,8 @@
 const KEY_ACTIVE = "aws_qbank_mock_active_v1";
 const KEY_HISTORY = "aws_qbank_mock_history_v1";
 const KEY_SEEN = "aws_qbank_mock_seen_v1";
+const KEY_RESULTS = "aws_qbank_mock_results_v1";   // full finished attempts (answers, order, times) so results survive a reload
+const RESULTS_MAX = 10;
 const KEY_RECENT = "aws_qbank_mock_recent_v1";   // per exam: ids of the last RECENT_KEEP drawn mocks; survives "Reset seen questions"
 const RECENT_KEEP = 2;
 const SHORT_N = 20;
@@ -42,6 +44,20 @@ const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
 function loadHistory() {
   const v = load(KEY_HISTORY, []);
   return Array.isArray(v) ? v.filter(h => isObj(h) && typeof h.exam === "string" && Number.isFinite(h.correct) && Number.isFinite(h.total) && h.total > 0) : [];
+}
+function loadResults() {
+  const v = load(KEY_RESULTS, []);
+  return Array.isArray(v) ? v.filter(r => isObj(r) && Number.isFinite(r.at) && typeof r.exam === "string" && Array.isArray(r.ids) && isObj(r.answers) && isObj(r.order) && isObj(r.summary)) : [];
+}
+function saveResult(st) {
+  const keep = ["at", "exam", "domain", "hard", "mode", "ids", "order", "answers", "flags", "times", "results", "summary", "timed", "duration", "auto", "notSaved", "fresh"];
+  const r = Object.fromEntries(keep.map(k => [k, st[k]]));
+  r.submitted = true;
+  save(KEY_RESULTS, loadResults().filter(x => x.at !== r.at).concat(r).slice(-RESULTS_MAX));
+}
+// The results being shown are in the link (#mock=EXAM&result=<at>), so a reload reopens them.
+function showResultInLink(at) {
+  try { history.replaceState(null, "", at ? `#mock=${state.exam}&result=${at}` : `#mock=${state ? state.exam : setupExam}`); } catch (e) {}
 }
 function loadSeen() {
   const v = load(KEY_SEEN, {});
@@ -319,6 +335,7 @@ function injectStyles() {
 .mk .passnote{font-size:.78rem;padding-top:6px;border-top:1px solid var(--line);margin-top:8px}
 .mk .notsaved{color:var(--amber);font-weight:600}
 .mk .dhead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.mk .viewres{font:inherit;font-size:.78rem;font-weight:600;color:var(--accent);background:none;border:1px solid var(--line);border-radius:7px;padding:2px 8px;margin-right:6px;cursor:pointer}
 .mk .delhist{font:inherit;font-size:1.1rem;line-height:1;color:var(--muted);background:none;border:none;cursor:pointer;padding:2px 8px;border-radius:6px}
 @media (hover:hover){.mk .delhist:hover{color:var(--bad);background:var(--bad-bg)}}
 .mk .rdy{list-style:none;margin:8px 0;padding:0}
@@ -398,6 +415,11 @@ export async function open(opts) {
     setupDomains = parseDomains(opts.domain, specs[setupExam]);   // "D4" or "D1,D3"
     setupHard = !!opts.hard;
     if (active) { state = active; view = "exam"; await startTicking(); }
+    else {   // #mock=EXAM&result=<at>: reopen a finished attempt (after a reload or from a saved link)
+      const m = /[#&]result=(\d+)/.exec(location.hash || "");
+      const r = m && loadResults().find(x => String(x.at) === m[1]);
+      if (r && specs[r.exam]) { state = r; setupExam = r.exam; view = "results"; reviewFilter = r.summary.correct < r.ids.length ? "incorrect" : "all"; }
+    }
   } catch (err) {
     showError(specs ? err : new Error("Could not load exam settings. Check your connection and reload. (" + (err && err.message) + ")"));
     return;
@@ -518,19 +540,22 @@ async function submit(auto) {
   const spent = state.ids.map(id => (state.times || {})[id] || 0);
   const avgSec = spent.some(t => t > 0) ? Math.round(spent.reduce((a, b) => a + b, 0) / state.ids.length) : null;
   state.summary = { correct, total: state.ids.length, dom, used, avgSec };
+  state.at = Date.now();
   // history + seen
   state.notSaved = isEmptyAttempt(state.answers, state.ids);
   if (!state.notSaved) {
     const hist = loadHistory();
-    hist.push({ exam: state.exam, domain: state.domain || null, hard: !!state.hard, mode: state.mode, at: Date.now(), correct, total: state.ids.length, dom, used, timed: state.timed, auto: state.auto, fresh: state.fresh, avgSec, answered: state.ids.filter(id => (state.answers[id] || []).length).length });
+    hist.push({ exam: state.exam, domain: state.domain || null, hard: !!state.hard, mode: state.mode, at: state.at, correct, total: state.ids.length, dom, used, timed: state.timed, auto: state.auto, fresh: state.fresh, avgSec, answered: state.ids.filter(id => (state.answers[id] || []).length).length });
     save(KEY_HISTORY, hist.slice(-HISTORY_MAX));
     const seen = loadSeen();
     seen[state.exam] = Array.from(new Set((seen[state.exam] || []).concat(state.ids)));
     save(KEY_SEEN, seen);
   }
+  saveResult(state);
   drop(KEY_ACTIVE);
   view = "results";
   reviewFilter = correct < state.ids.length ? "incorrect" : "all";
+  showResultInLink(state.at);
   render();
   window.scrollTo(0, 0);
 }
@@ -587,6 +612,7 @@ async function renderSetup(extra) {
   const domName = setupDomains.length === 1 ? (spec.domains.find(d => d.code === setupDomains[0]) || {}).name : "";
   const secLabel = setupDomains.length === 1 ? `${setupDomains[0]} · ${esc(domName)}` : setupDomains.join(" + ");
   const hist = loadHistory().filter(h => h.exam === setupExam).slice(-10).reverse();
+  const savedAt = new Set(loadResults().map(r => r.at));
   const optHtml = ([c, n]) => `<option value="${c}"${c === setupExam ? " selected" : ""}>${c} · ${esc(n)}</option>`;
   const liveExams = (qb.EXAMS || []).filter(([c]) => specs[c]), oldExams = liveExams.filter(e => e[2] === "archive");
   const opts = liveExams.filter(e => e[2] !== "archive").map(optHtml).join("") + (oldExams.length ? `<optgroup label="Archive (retired exams)">${oldExams.map(optHtml).join("")}</optgroup>` : "");
@@ -616,15 +642,24 @@ async function renderSetup(extra) {
     <div class="panel"><b>Recent attempts · ${setupExam}</b>
       ${hist.length ? `<table><tr><th>Date</th><th>Mode</th><th>Score</th><th>Result</th><th></th></tr>${hist.map(h => {
         const pct = Math.round((h.correct / h.total) * 100); const v = verdictFor(spec, pct);
-        return `<tr><td>${new Date(h.at).toLocaleDateString()}</td><td>${h.mode === "short" ? "Short" : "Full"}${h.domain ? " · " + esc(h.domain) : ""}${h.hard ? " · Exam-level" : ""}</td><td>${h.correct}/${h.total} (${pct}%)</td><td class="v-${v.key}">${v.label}</td><td><button class="delhist" data-delhist="${h.at}" type="button" aria-label="Remove this attempt from the history" title="Remove this attempt">×</button></td></tr>`;
+        return `<tr><td>${new Date(h.at).toLocaleDateString()}</td><td>${h.mode === "short" ? "Short" : "Full"}${h.domain ? " · " + esc(h.domain) : ""}${h.hard ? " · Exam-level" : ""}</td><td>${h.correct}/${h.total} (${pct}%)</td><td class="v-${v.key}">${v.label}</td><td>${savedAt.has(h.at) ? `<button class="viewres" data-viewres="${h.at}" type="button" title="Open the results and answer review of this attempt">View</button>` : ""}<button class="delhist" data-delhist="${h.at}" type="button" aria-label="Remove this attempt from the history" title="Remove this attempt">×</button></td></tr>`;
       }).join("")}</table>` : `<div class="meta">No attempts yet.</div>`}
     </div></div>`;
   root.onclick = async (e) => {
-    const t = e.target.closest("[data-act],.mode[data-mode],[data-delhist]");   // not the root itself: it carries data-mode too
+    const t = e.target.closest("[data-act],.mode[data-mode],[data-delhist],[data-viewres]");   // not the root itself: it carries data-mode too
     if (!t) return;
+    if (t.dataset.viewres) {
+      const r = loadResults().find(x => String(x.at) === t.dataset.viewres);
+      if (r) { state = r; view = "results"; reviewFilter = r.summary.correct < r.ids.length ? "incorrect" : "all"; showResultInLink(r.at); render(); window.scrollTo(0, 0); }
+      return;
+    }
     if (t.dataset.mode) { renderSetup({ mode: t.dataset.mode }); return; }
     if (t.dataset.delhist) {   // drop one attempt, e.g. an exam that was only set up and never taken
-      if (window.confirm("Remove this attempt from your history?")) { save(KEY_HISTORY, loadHistory().filter(h => !(h.exam === setupExam && String(h.at) === t.dataset.delhist))); renderSetup(); }
+      if (window.confirm("Remove this attempt from your history?")) {
+        save(KEY_HISTORY, loadHistory().filter(h => !(h.exam === setupExam && String(h.at) === t.dataset.delhist)));
+        save(KEY_RESULTS, loadResults().filter(r => String(r.at) !== t.dataset.delhist));
+        renderSetup();
+      }
       return;
     }
     const act = t.dataset.act;
@@ -829,7 +864,7 @@ function renderResults() {
     const t = e.target.closest("[data-act]");
     if (!t) return;
     if (t.dataset.act === "exit") exit();
-    else if (t.dataset.act === "new") { setupExam = state.exam; state = null; view = "setup"; render(); window.scrollTo(0, 0); }
+    else if (t.dataset.act === "new") { setupExam = state.exam; state = null; view = "setup"; showResultInLink(null); render(); window.scrollTo(0, 0); }
   };
 }
 

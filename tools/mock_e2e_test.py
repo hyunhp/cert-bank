@@ -79,6 +79,16 @@ with sync_playwright() as p:
     ok("Share on LinkedIn opens share-offsite with the SAA-C03 hub", "linkedin.com/sharing/share-offsite" in share_url and "exams%2Fsaa-c03%2F" in share_url, share_url)
     ok("score line copied for the post", "I scored 60% on a SAA-C03" in pg.evaluate("navigator.clipboard.readText()"))
     ok("results link the weekly newsletter", pg.locator('.mk .share a[href*="linkedin.com/newsletters/"]').count() == 1)
+    # results survive a reload (#mock=EXAM&result=<at>) and reopen from the history table
+    ok("results are in the link", "result=" in pg.evaluate("location.hash"), pg.evaluate("location.hash"))
+    pg.reload(); pg.wait_for_selector("#mockRoot .score")
+    ok("reload reopens the same results", pg.inner_text("#mockRoot .score") == "60%" and "12 of 20 correct" in pg.inner_text(".mk"))
+    saved = pg.evaluate("JSON.parse(localStorage.getItem('aws_qbank_mock_results_v1')||'[]')")
+    ok("finished attempt stored with answers and order", len(saved) == 1 and len(saved[0]["ids"]) == 20 and saved[0]["order"] and saved[0]["answers"])
+    pg.click('.mk [data-act="new"]'); pg.wait_for_selector(".mk h2")
+    ok("leaving the results drops them from the link", "result=" not in pg.evaluate("location.hash"))
+    pg.click(".mk [data-viewres]"); pg.wait_for_selector("#mockRoot .score")
+    ok("history View reopens the attempt", pg.inner_text("#mockRoot .score") == "60%")   # the review checks below run on this reopened attempt
     ok("results offer a weakest-domain shortcut", pg.locator("[data-practice]").count() == 1)
     ok("results show the readiness checklist", pg.locator(".readiness .rdy li").count() == 2 and "Not yet" in pg.inner_text(".readiness"), pg.inner_text(".readiness")[:200])
     ok("a short practice does not count toward readiness", pg.inner_text(".readiness").count("0/3") == 2, pg.inner_text(".readiness")[:200])
