@@ -170,6 +170,8 @@ exam page says "As of August 12, the new version of the exam is now live").
   support.google.com. Gemini for Workspace, Gemma, Imagen, Veo and SAIF facts come from cloud.google.com and
   docs.cloud.google.com pages (products/gemini-for-workspace, Model Garden and generative-ai model pages,
   transform/secure-ai-framework); claims those pages do not settle are left out.
+- Since 2026-12-01 (owner approved) support.google.com is an allowed fact source for the Gemini app and Gems: Gemini Apps
+  Help (`/gemini/`) and Workspace Admin Help (`/a/`). Proxy check 2026-12-01: `/gemini/`, `/mail/`, `/docs/` load; `/a/` still 403.
 - GCP-CDL is a business-level exam like GCP-GAIL: stems describe a business goal and ask which approach, product or
   benefit fits; no commands, flags or console steps. Use the guide's current names (Managed Service for Apache Spark,
   Gemini Enterprise Agent Platform / Agent Platform, Google Security Operations, Google Threat Intelligence, AI
