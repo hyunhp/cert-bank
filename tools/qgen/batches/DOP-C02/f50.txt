@@ -1,0 +1,29 @@
+# Audit 2026-12 r2: Q014590 stem required "no extra latency for the token" on the first request after resume, but
+# afterRestore hooks run inside Restore Duration, which is part of the cold start (snapstart-monitoring). Requirement
+# reworded; beforeCheckpoint reason corrected (Lambda Java's built-in SecureRandom keeps uniqueness after restore).
+# src: https://docs.aws.amazon.com/lambda/latest/dg/snapstart-uniqueness.html
+# src: https://docs.aws.amazon.com/lambda/latest/dg/snapstart-runtime-hooks-java.html
+# src: https://docs.aws.amazon.com/lambda/latest/dg/snapstart-monitoring.html
+
+@ DOP-C02 D3 T3.2 expert troubleshooting
+S: After SnapStart was turned on for a Java order-intake function behind an alias, the team found duplicate order IDs. Logs from different execution environments show the same random seed and identical first IDs, created by a java.util.Random seeded with System.nanoTime() in a static initializer. The same initializer fetches a database auth token that is valid for 15 minutes, and environments resumed more than 15 minutes after the version was published fail to authenticate. SnapStart must stay on, IDs must be unique, authentication must not fail, and the handler code should not have to check the token's age or retry a failed login. Which change meets these requirements?
+A: Register a CRaC afterRestore hook that rebuilds the ID generator from SecureRandom and fetches a fresh token each time an environment resumes
+B: Register a CRaC beforeCheckpoint hook that rebuilds the ID generator from SecureRandom and fetches a fresh token just before the snapshot is taken
+C: Keep the static initializer but seed java.util.Random with the function's request ID, and refresh the token in the handler when the first call fails
+D: Publish a new function version every 10 minutes from a scheduled job, so each snapshot holds a recent token and a seed that differs from the last one
+K: A
+G: ## What SnapStart changes
+SnapStart runs initialization once, when a version is published, and resumes many execution environments from the **same snapshot**. Everything in memory at snapshot time is shared by all of them:
+- A `java.util.Random` seeded during init has the **same state** in every environment, so the IDs repeat.
+- Temporary data such as credentials or tokens fetched during init can be **stale** when an environment resumes much later.
+## Runtime hooks
+Java functions can register CRaC `Resource` hooks: `beforeCheckpoint()` runs once before the snapshot is taken, `afterRestore()` runs in each environment after it resumes. Unique state and temporary credentials belong in `afterRestore()` (or in the handler).
+- After a restore, Lambda reseeds the kernel random number generator, and the built-in CSPRNG `java.security.SecureRandom` of the managed Java runtimes keeps output unique.
+- `afterRestore()` hooks must finish within 10 seconds. Their time is part of `Restore Duration`, and the cold start of the first request is `Restore Duration` + `Duration`, so the token fetch happens once per environment before the handler runs, not inside the handler.
+W: afterRestore hook: it runs in every resumed environment, so each gets its own generator state and a fresh token before the handler sees a request, which fixes the duplicates and the authentication failures without any token checks or retries in the handler.
+X: B=beforeCheckpoint: it runs once at publish time, so the "fresh" token is stored in the snapshot and expires 15 minutes later just like before, and any seed set there is also captured and shared.
+C=Seed from the request ID and retry on failure: the generator state still comes from the snapshot, request IDs are not a safe entropy source, and the first call after a stale resume fails before the handler refreshes the token.
+D=Publish every 10 minutes: all environments restored from one snapshot still share one seed, and constant republishing is a fragile workaround that adds cost, and a token fetched at publish time still expires in environments that keep running longer than 15 minutes.
+T: With SnapStart, regenerate unique values and temporary credentials after restore (afterRestore hook or handler), never only in initialization.
+V: AWS Lambda
+I: Q014590
