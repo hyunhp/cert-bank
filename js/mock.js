@@ -304,6 +304,8 @@ function injectStyles() {
 /* Results: review choices as one even row, then the two way-out buttons side by side. */
 .mk .btnrow.reviewrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
 .mk .btnrow.exitrow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.mk .btnrow.sharerow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:8px}
+.mk .share .meta{margin:8px 0 0}
 .mk .btnrow.reviewrow .btn,.mk .btnrow.exitrow .btn{padding-inline:8px;text-align:center}
 .mk .confirm{border:1px solid var(--bad-line);background:var(--bad-bg);border-radius:10px;padding:12px;margin-top:10px;font-size:.9rem}
 .mk .scorerow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -732,6 +734,26 @@ function renderGrid(confirming) {
   };
 }
 
+// Share a mock result. The link is the exam's hub page (it has a share card); LinkedIn's share URL takes no text,
+// so the score line is copied to the clipboard first and the note says to paste it. Nothing is sent anywhere else.
+export const NEWSLETTER = "https://www.linkedin.com/newsletters/cert-bank-weekly-7528622456962437120/";
+function shareText(pct) {
+  return `I scored ${pct}% on a ${state.exam} ${state.mode === "short" ? "short practice" : "full mock exam"} on cert-bank (free ${examName(state.exam)} practice questions).`;
+}
+async function shareResult(how, pct) {
+  const url = `https://hyunhp.github.io/cert-bank/exams/${state.exam.toLowerCase()}/`;
+  const text = shareText(pct), note = root.querySelector(".sharenote");
+  const say = (m) => { if (note) note.textContent = m; };
+  let copied = false;
+  if (how !== "native") { try { await navigator.clipboard.writeText(`${text} ${url}`); copied = true; } catch (e) { /* clipboard blocked */ } }
+  if (how === "linkedin") {
+    window.open("https://www.linkedin.com/sharing/share-offsite/?url=" + encodeURIComponent(url), "_blank", "noopener");
+    say(copied ? "Your score line is copied: paste it into the LinkedIn post." : `Add your score to the post: ${text}`);
+  } else if (how === "native") {
+    try { await navigator.share({ title: `${state.exam} mock exam`, text, url }); } catch (e) { /* cancelled */ }
+  } else say(copied ? "Copied." : `${text} ${url}`);
+}
+
 function renderResults() {
   const spec = specs[state.exam];
   const { correct, total, dom, used } = state.summary;
@@ -767,11 +789,17 @@ function renderResults() {
       <button class="btn ghost" data-review="all">All (${total})</button>
     </div>
     <div class="btnrow exitrow"><button class="btn" data-act="new">New mock exam</button><button class="btn ghost" data-act="exit">Question bank</button></div>
+    ${state.notSaved ? "" : `<div class="panel share"><b>Share your result</b>
+      <div class="btnrow sharerow"><button class="btn ghost" data-share="linkedin" type="button">Share on LinkedIn</button>${navigator.share ? '<button class="btn ghost" data-share="native" type="button">Share…</button>' : '<button class="btn ghost" data-share="copy" type="button">Copy text</button>'}</div>
+      <p class="meta sharenote" aria-live="polite"></p>
+      <p class="meta">New questions every week: <a href="${NEWSLETTER}" target="_blank" rel="noopener">cert-bank weekly on LinkedIn</a></p></div>`}
     <p class="support">${(navigator.language || "").toLowerCase().startsWith("ko")
       ? `도움이 되셨나요? 후원은 선택이며, 모든 문제는 계속 무료입니다. <a href="support.html">☕ Support this site</a>`
       : `Found this useful? Support is optional, and all questions stay free. <a href="support.html">☕ Support this site</a>`}</p>
   </div>`;
   root.onclick = (e) => {
+    const sh = e.target.closest("[data-share]");
+    if (sh) { shareResult(sh.dataset.share, pct); return; }
     const pr = e.target.closest("[data-practice]");
     if (pr) return exit({ domain: pr.dataset.practice });
     const r = e.target.closest("[data-review]");
