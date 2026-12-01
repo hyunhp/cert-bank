@@ -9,7 +9,8 @@ They are rendered in the browser by `js/diagram.js` from small grid specs in `di
 | `js/diagram.js` | Renderer module (layout, icons, edges, tap-to-zoom). Imported lazily by `index.html`. |
 | `diagrams/<QID>.json` | One spec per question. |
 | `diagrams/index.json` | Manifest: question ids with a diagram + content-hash `version` (cache busting). Generated. |
-| `assets/aws-icons.svg` | Sprite of the AWS Architecture Icons used by the specs. Generated. |
+| `assets/{aws,azure,gcp,generic}-icons.svg` | One icon sprite per vendor, only the icons the specs use. Generated. |
+| `tools/diagrams/icons/generic/*.svg` | Hand-made neutral icons (notebook, cluster, pipeline, key, ...) for the generic sprite. |
 | `tools/diagrams/src/*.txt` + `dsl.py` | Compact batch sources (one file per category) compiled into `diagrams/<QID>.json`. |
 | `tools/diagrams/build_assets.py` | Regenerates the sprite and manifest. Run after any spec or module change. |
 | `tools/diagrams/check.py` | Consistency + layout lint in a real browser, optional screenshots. |
@@ -21,6 +22,7 @@ They are rendered in the browser by `js/diagram.js` from small grid specs in `di
 ```json
 {
   "id": "Q001025",
+  "sprite": "azure | [\"gcp\", \"generic\"]  (optional, written by dsl.py; omitted = aws)",
   "title": "Caption shown under the diagram (one or two sentences).",
   "cols": 2, "width": 440, "padRight": 0,
   "groups": [{"id": "vpc", "type": "vpc", "label": "VPC", "rows": [3, 3], "cols": [0, 1]}],
@@ -33,13 +35,50 @@ They are rendered in the browser by `js/diagram.js` from small grid specs in `di
 - Positions are grid cells: `row` from the top, `col` from the left; fractional values sit between cells
   (`col: 0.5` centres a node over two columns, `row: 2.5` lands in the gap between rows 2 and 3).
 - Groups span inclusive cell ranges. Nesting is detected automatically; list outer groups first.
-- Group types: `aws-cloud, region, az, vpc, public-subnet, private-subnet, security-group, onprem, edge, account, generic`.
+- Group types (`GROUP_STYLE` in `js/diagram.js`, `GROUP_TYPES` in `dsl.py`):
+  | Vendor | Types |
+  |---|---|
+  | AWS | `aws-cloud, region, az, vpc, public-subnet, private-subnet, security-group, account, edge` |
+  | Azure | `management-group, subscription, resource-group, azure-region, vnet, subnet` |
+  | Google Cloud | `organization, project, gcp-region, zone, gcp-vpc, gcp-subnet, perimeter` (VPC Service Controls) |
+  | Databricks | `dbx-account, workspace, catalog` (Unity Catalog), `cloud` (customer cloud storage/account) |
+  | HashiCorp | `tf-org, tf-workspace` (HCP Terraform), `vault-cluster, vault-namespace` |
+  | Any | `onprem, generic` |
+  Colours: each vendor's own palette (Azure blue `#0078D4`; Google blue/green/yellow/red with light fills;
+  Databricks red `#FF3621`/navy `#1B3139`; Terraform purple `#7B42BC`; Vault yellow). Title text is >= 4.5:1 on
+  white; the diagram card is white in light and dark mode.
 - Edge endpoints may be node ids or group ids. Labels use `\n` for line breaks.
 - Draw only the correct architecture from the explanation. Every service icon must be named in the
   stem, correct option, explanation or services field, or carry an `implied` reason (checked by `check.py`).
 
+## Vendor sprites
+| Sprite | Icon names | Source | Used by |
+|---|---|---|---|
+| `aws` | `amazon-*`, `aws-*` (file stem) | AWS Architecture Icons | AWS exams |
+| `azure` | `az-<file name without number>` | Azure Public Service Icons (V25) | AZ-/AI-/SC-/DP- exams |
+| `gcp` | `gcp-<product>` (legacy product set); `gcp-u-*` 512 px Unique icons, `gcp-cat-*` Category icons | Google Cloud icon library | GCP- exams |
+| `generic` | `gen-*` | hand-made `icons/generic/` + neutral AWS "general resource" glyphs (`GENERIC_FROM_AWS`) | any vendor; Databricks, Terraform, Vault use only these |
+
+- A page loads only the sprites its diagrams need: `js/diagram.js` takes them from the spec (`sprite` + icon
+  prefixes) and caches each per URL; `index.html` warms the sprites listed per question in `diagrams/index.json`
+  `sprites` (AWS when not listed). Symbol ids are `i-<icon>`, so the prefixes keep sprites from colliding.
+- Picking icons: `python3 tools/diagrams/dsl.py --aliases azure` (alias tables `ALIAS`, `AZ_ALIAS`, `GCP_ALIAS`,
+  generic names); any other icon of a pack by its full name: `python3 tools/diagrams/build_assets.py --azure DIR --list azure`
+  (also `--gcp DIR1,DIR2 --list gcp`, `--list generic`).
+- DSL: `@Q007634 sprite=azure` makes bare names resolve in that vendor's aliases, then generic names
+  (`users`, `servers`, `table`, ...); `az:vnet`, `gcp:bigquery`, `gen:notebook`, `aws:s3` name a vendor
+  explicitly; `az:dns-private-resolver` = any pack icon by file-derived name. Unknown group types are errors.
+- Databricks and HashiCorp publish no architecture icon set: use generic icons + text labels, never company
+  or product logos. Add a missing generic symbol as a 48x48 stroke SVG (`#232F3E`, width 2) in `icons/generic/`.
+- Licensing: Azure icons may be used in architecture diagrams, training and documentation (Microsoft's icon terms;
+  no other rights, don't crop/flip/distort them). Google Cloud icons are for architecture diagrams of Google Cloud.
+  AWS icons are for AWS architecture diagrams; only the neutral "general resource" glyphs are reused as generics.
+
 ## What `check.py` verifies
 - Every service icon is named in the question (stem, correct option, explanation, services) or has an `implied` reason.
+  Terms: `ICON_TERMS` (AWS), `VENDOR_TERMS` (Azure/GCP overrides), otherwise built from the file name
+  (`az-azure-cosmos-db` -> "cosmos db"; plural and generic words like "profiles"/"services" dropped). `gen-*` icons are not checked.
+- Every icon exists in its vendor sprite, the spec's `sprite` matches its icons, and group types exist in `GROUP_STYLE`.
 - Nothing is drawn outside the canvas; labels don't overlap each other or icons.
 - Edges don't run through other icons, node labels or group titles, don't sit on top of each other,
   and aren't hidden by their own label; edge labels don't cover other edges.
@@ -51,9 +90,12 @@ line (right/left for vertical lines, above/below for horizontal ones), avoiding 
 ## Workflow
 ```bash
 python3 tools/diagrams/dsl.py                                     # src/*.txt -> diagrams/*.json
-python3 tools/diagrams/build_assets.py /path/to/aws-icons/svg   # sprite + manifest
+python3 tools/diagrams/build_assets.py --aws AWS_SVG_DIR --azure AZURE_DIR --gcp DIR1,DIR2   # sprites + manifest
 python3 tools/diagrams/check.py --shots /tmp/diagram-shots        # must print OK
 python3 tools/diagrams/site_test.py                               # must print FAILS: []
 ```
+`build_assets.py` with only the AWS folder (or none) still works: icons already in a sprite are reused, so
+only brand-new icons need their pack. Samples per vendor: `src/v-samples.txt`.
 Icons: official [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/), taken from the
-`svg/` folder of github.com/harmalh/aws-mermaid-icons.
+`svg/` folder of github.com/harmalh/aws-mermaid-icons; [Azure Public Service Icons](https://learn.microsoft.com/azure/architecture/icons/);
+[Google Cloud icons](https://cloud.google.com/icons) (legacy product icons + Unique + Category sets).

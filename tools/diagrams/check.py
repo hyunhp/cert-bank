@@ -4,6 +4,8 @@
 
 1. Consistency: every service icon in a diagram must be named in the question's stem, correct
    option(s), explanation or services field. Nodes marked "implied" are listed for manual review.
+   Every icon must be in its vendor sprite (assets/<aws|azure|gcp|generic>-icons.svg), the spec's
+   "sprite" field must match its icons, and group types must exist in GROUP_STYLE (js/diagram.js).
 2. Layout lint (real browser, same module the site uses): canvas overflow, overlapping labels,
    edge labels over icons or other edges, edges crossing icons, node labels or group titles,
    overlapping edges, edges hidden by their own label, icons straddling or labels spilling out of groups.
@@ -17,6 +19,8 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")   # Windows consoles 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 from testkit import serve
+sys.path.insert(0, str(ROOT / "tools" / "diagrams"))
+from build_assets import SPRITES, sprite_of
 
 # icon -> words that must appear in the question text. None = generic icon, no check.
 ICON_TERMS = {
@@ -68,12 +72,87 @@ ICON_TERMS = {
     "amazon-simple-storage-service-general-access-points": ["access point"], "aws-backup-backup-vault": ["backup"], "aws-backup-vault-lock": ["vault lock"], "aws-codedeploy": ["codedeploy"], "amazon-elasticache-elasticache-for-redis": ["redis", "elasticache"], "aws-elastic-load-balancing-gateway-load-balancer": ["gateway load balancer", "gwlb"],
 }
 
+# Azure / Google Cloud icons: overrides where the term built from the file name (see terms_for) is not how
+# questions name the service. Generic icons (gen-*) are not checked: their label says what they stand for.
+VENDOR_TERMS = {
+    "az-virtual-networks": ["virtual network", "vnet"], "az-subnet": ["subnet"], "az-virtual-machine": ["vm", "virtual machine"],
+    "az-vm-scale-sets": ["scale set", "vmss"], "az-network-interfaces": ["nic", "network interface"],
+    "az-network-security-groups": ["nsg", "network security group"], "az-application-security-groups": ["application security group", "asg"],
+    "az-firewalls": ["firewall"], "az-azure-firewall-policy": ["firewall polic"],
+    "az-virtual-network-gateways": ["vpn gateway", "expressroute gateway", "virtual network gateway", "gateway"],
+    "az-local-network-gateways": ["local network gateway", "on-premises", "head office"], "az-expressroute-circuits": ["expressroute"],
+    "az-virtual-wans": ["virtual wan", "vwan"], "az-virtual-wan-hub": ["virtual hub", "virtual wan", "hub"],
+    "az-load-balancers": ["load balancer"], "az-application-gateways": ["application gateway", "app gateway"],
+    "az-web-application-firewall-policies-waf": ["waf", "web application firewall"], "az-front-door-and-cdn-profiles": ["front door"],
+    "az-cdn-profiles": ["cdn"], "az-traffic-manager-profiles": ["traffic manager"], "az-private-endpoints": ["private endpoint", "private link"],
+    "az-private-link": ["private link"], "az-private-link-service": ["private link service"], "az-dns-zones": ["dns"],
+    "az-dns-private-resolver": ["private resolver", "dns resolver"], "az-bastions": ["bastion"], "az-nat": ["nat gateway", "nat"],
+    "az-public-ip-addresses": ["public ip"], "az-route-tables": ["route table", "udr", "user-defined route"], "az-peerings": ["peer"],
+    "az-virtual-router": ["route server"], "az-network-managers": ["virtual network manager"],
+    "az-app-services": ["app service", "web app"], "az-app-service-plans": ["app service plan", "plan"], "az-function-apps": ["function"],
+    "az-kubernetes-services": ["aks", "kubernetes"], "az-worker-container-app": ["container app"], "az-container-instances": ["container instance", "aci"],
+    "az-container-registries": ["container registry", "acr", "registry"], "az-storage-accounts": ["storage"], "az-blob-block": ["blob"],
+    "az-storage-container": ["container", "blob"], "az-storage-azure-files": ["azure files", "file share"], "az-storage-queue": ["queue"],
+    "az-disks": ["disk"], "az-sql-database": ["sql database", "azure sql"], "az-sql-server": ["sql server", "logical server"],
+    "az-sql-managed-instance": ["managed instance", "sql mi"], "az-azure-cosmos-db": ["cosmos"], "az-cache-redis": ["redis", "cache"],
+    "az-event-hubs": ["event hub"], "az-event-grid-topics": ["event grid"], "az-system-topic": ["event grid", "system topic"],
+    "az-azure-service-bus": ["service bus"], "az-logic-apps": ["logic app"], "az-api-management-services": ["api management", "apim"],
+    "az-data-factories": ["data factory", "adf"], "az-azure-databricks": ["databricks"], "az-stream-analytics-jobs": ["stream analytics"],
+    "az-key-vaults": ["key vault"], "az-managed-identities": ["managed identit"], "az-users": ["user"], "az-groups": ["group"],
+    "az-log-analytics-workspaces": ["log analytics"], "az-application-insights": ["application insights", "app insights"],
+    "az-microsoft-defender-for-cloud": ["defender for cloud"], "az-azure-sentinel": ["sentinel"], "az-policy": ["policy", "policies"],
+    "az-management-groups": ["management group"], "az-subscriptions": ["subscription"], "az-resource-groups": ["resource group"],
+    "az-backup-vault": ["backup vault", "backup"], "az-recovery-services-vaults": ["recovery services vault", "site recovery", "backup"],
+    "az-azure-machine-learning": ["machine learning"], "az-cognitive-search": ["ai search", "cognitive search"],
+    "az-on-premises-data-gateways": ["data gateway"],
+    "gcp-virtual-private-cloud": ["vpc"], "gcp-compute-engine": ["compute engine", "vm", "instance"],
+    "gcp-google-kubernetes-engine": ["gke", "kubernetes"], "gcp-cloud-load-balancing": ["load balanc"],
+    "gcp-identity-aware-proxy": ["iap", "identity-aware proxy"], "gcp-identity-and-access-management": ["iam"],
+    "gcp-cloud-storage": ["cloud storage", "bucket"], "gcp-cloud-interconnect": ["interconnect"], "gcp-partner-interconnect": ["partner interconnect"],
+    "gcp-cloud-vpn": ["vpn"], "gcp-cloud-router": ["cloud router", "bgp"], "gcp-cloud-firewall-rules": ["firewall"],
+    "gcp-access-context-manager": ["access context manager", "access level", "perimeter", "vpc service controls"],
+    "gcp-cloud-apis": ["google api"], "gcp-pubsub": ["pub/sub", "pubsub"], "gcp-key-management-service": ["kms"],
+    "gcp-vertexai": ["vertex", "agent platform"], "gcp-private-service-connect": ["private service connect", "psc"],
+    "gcp-secret-manager": ["secret manager"], "gcp-security-command-center": ["security command center", "scc"],
+    "gcp-cloud-sql": ["cloud sql"], "gcp-cloud-spanner": ["spanner"], "gcp-artifact-registry": ["artifact registry"],
+    "gcp-workload-identity-pool": ["workload identity"], "gcp-data-loss-prevention-api": ["sensitive data protection", "dlp"],
+}
+GENERIC_WORDS = {"profiles", "accounts", "account", "services", "service", "instances", "clusters", "api", "plans",
+                 "namespaces", "jobs", "engine"}
+
 
 def terms_for(icon):
     if icon in ICON_TERMS:
         return ICON_TERMS[icon]
+    if icon in VENDOR_TERMS:
+        return VENDOR_TERMS[icon]
+    if icon.startswith("gen-"):
+        return None
+    if icon.startswith(("az-", "gcp-")):
+        words = re.sub(r"^(az|gcp-u|gcp-cat|gcp)-", "", icon).split("-")
+        words = words[1:] if words[0] in ("azure", "microsoft") and len(words) > 1 else words
+        out = [" ".join(words)]
+        if out[0].endswith("s"):
+            out.append(out[0][:-1])
+        short = [w for w in words if w not in GENERIC_WORDS]
+        if short and short != words:
+            out.append(" ".join(short))
+        return out
     base = re.sub(r"^(amazon|aws)-", "", icon).replace("-", " ")
     return [base]
+
+
+def sprite_symbols():
+    out = {}
+    for name, (path, _) in SPRITES.items():
+        out[name] = set(re.findall(r'<symbol id="i-([^"]+)"', path.read_text(encoding="utf-8"))) if path.exists() else set()
+    return out
+
+
+def group_types():
+    js = (ROOT / "js/diagram.js").read_text(encoding="utf-8")
+    block = js[js.index("const GROUP_STYLE"):js.index("};", js.index("const GROUP_STYLE"))]
+    return set(re.findall(r'"([\w-]+)":\s*\{', block))
 
 
 def load_questions():
@@ -90,6 +169,7 @@ def load_questions():
 
 def consistency(ids):
     qs = load_questions()
+    symbols, types = sprite_symbols(), group_types()
     errors, implied = [], []
     for qid in ids:
         spec = json.loads((ROOT / "diagrams" / f"{qid}.json").read_text(encoding="utf-8"))
@@ -97,6 +177,17 @@ def consistency(ids):
         if not q:
             errors.append(f"{qid}: question not found in data/")
             continue
+        for g in spec.get("groups", []):
+            if g["type"] not in types:
+                errors.append(f"{qid}: group {g['id']} has unknown type {g['type']!r} (not in GROUP_STYLE)")
+        need = {sprite_of(n["icon"]) for n in spec.get("nodes", [])}
+        declared = spec.get("sprite", "aws")
+        declared = {declared} if isinstance(declared, str) else set(declared)
+        if need and need != declared:
+            errors.append(f"{qid}: \"sprite\" {sorted(declared)} does not match its icons {sorted(need)}")
+        for n in spec.get("nodes", []):
+            if n["icon"] not in symbols[sprite_of(n["icon"])]:
+                errors.append(f"{qid}: icon {n['icon']} missing from {SPRITES[sprite_of(n['icon'])][0].name} (run build_assets.py)")
         correct = " ".join(c["text"] for c in q["choices"] if c["key"] in q["correctKeys"])
         text = " ".join([q["stem"], correct, q["explanation"], " ".join(q.get("services", []))]).lower()
         for n in spec.get("nodes", []):
