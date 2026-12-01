@@ -1,4 +1,4 @@
-// Architecture diagram renderer for the AWS Question Bank.
+// Architecture diagram renderer for the question bank (AWS, Azure, Google Cloud and generic icons).
 // Renders a grid-based spec (diagrams/<QID>.json) into an inline SVG inside the explanation box.
 // Spec format is documented in tools/diagrams/README.md.
 
@@ -27,10 +27,37 @@ const GROUP_STYLE = {
   "edge":           { stroke: "#8C4FFF", dash: "2 3", fill: "#F7F2FF", text: "#7A3EE8" },
   "account":        { stroke: "#E7157B", dash: null,  fill: "none",    text: "#B0105E" },
   "generic":        { stroke: "#7D8998", dash: "6 4", fill: "none",    text: "#414D5C" },
+  // Microsoft Azure (Azure blue #0078D4 family)
+  "management-group": { stroke: "#5C2D91", dash: "6 4", fill: "none",  text: "#5C2D91" },
+  "subscription":   { stroke: "#B58B00", dash: null,  fill: "none",    text: "#7A5E00" },
+  "resource-group": { stroke: "#7D8998", dash: "6 4", fill: "none",    text: "#414D5C" },
+  "azure-region":   { stroke: "#0078D4", dash: "2 3", fill: "none",    text: "#005A9E" },
+  "vnet":           { stroke: "#0078D4", dash: null,  fill: "none",    text: "#005A9E" },
+  "subnet":         { stroke: "#50A0DC", dash: null,  fill: "#EFF6FC", text: "#005A9E" },
+  // Google Cloud (Google brand blue/green/yellow/red with light fills)
+  "organization":   { stroke: "#5F6368", dash: null,  fill: "none",    text: "#3C4043" },
+  "project":        { stroke: "#9AA0A6", dash: null,  fill: "#F8F9FA", text: "#3C4043" },
+  "gcp-vpc":        { stroke: "#4285F4", dash: null,  fill: "none",    text: "#1967D2" },
+  "gcp-subnet":     { stroke: "#8AB4F8", dash: null,  fill: "#F1F6FE", text: "#1967D2" },
+  "gcp-region":     { stroke: "#34A853", dash: "6 4", fill: "none",    text: "#137333" },
+  "zone":           { stroke: "#F9AB00", dash: "6 4", fill: "none",    text: "#9A5B00" },
+  "perimeter":      { stroke: "#EA4335", dash: "8 4", fill: "none",    text: "#C5221F" },
+  // Databricks (brand red #FF3621, navy #1B3139) and HashiCorp (Terraform purple #7B42BC, Vault yellow)
+  "dbx-account":    { stroke: "#1B3139", dash: null,  fill: "none",    text: "#1B3139" },
+  "workspace":      { stroke: "#FF3621", dash: null,  fill: "none",    text: "#C4220E" },
+  "catalog":        { stroke: "#1B3139", dash: "6 4", fill: "#F7F8F8", text: "#1B3139" },
+  "cloud":          { stroke: "#7D8998", dash: "2 3", fill: "#F5F6F7", text: "#414D5C" },
+  "tf-org":         { stroke: "#7B42BC", dash: "6 4", fill: "none",    text: "#5C2D91" },
+  "tf-workspace":   { stroke: "#7B42BC", dash: null,  fill: "#F8F4FC", text: "#5C2D91" },
+  "vault-cluster":  { stroke: "#E0B800", dash: null,  fill: "#FFFBEA", text: "#6E5A00" },
+  "vault-namespace":{ stroke: "#B39200", dash: "6 4", fill: "none",    text: "#6E5A00" },
 };
+// Icon-name prefix -> sprite; AWS icons (amazon-*, aws-*) use the default "aws" sprite.
+// Keep in step with SPRITES in tools/diagrams/build_assets.py.
+const SPRITE_PREFIX = { "az-": "azure", "gcp-": "gcp", "gen-": "generic" };
 
 let uid = 0;
-let spritePromise = null;
+const sprites = new Map();   // sprite URL -> promise, so each vendor's sprite is fetched once
 let stylesInjected = false;
 
 function el(name, attrs, parent) {
@@ -65,8 +92,8 @@ function injectStyles() {
 // <style> element causes does not land on the first reveal of a diagram question.
 export function loadSprite(url) {
   injectStyles();
-  if (!spritePromise) {
-    spritePromise = fetch(url)
+  if (!sprites.has(url)) {
+    sprites.set(url, fetch(url)
       .then(r => { if (!r.ok) throw new Error("sprite " + r.status); return r.text(); })
       .then(txt => {
         const holder = document.createElement("div");
@@ -75,9 +102,24 @@ export function loadSprite(url) {
         holder.innerHTML = txt;
         document.body.appendChild(holder);
       })
-      .catch(err => { spritePromise = null; throw err; });
+      .catch(err => { sprites.delete(url); throw err; }));
   }
-  return spritePromise;
+  return sprites.get(url);
+}
+
+// Sprites a spec needs: its "sprite" field (string or list) plus the sprite of every icon's prefix.
+export function spritesFor(spec) {
+  const out = new Set([].concat(spec.sprite || []));
+  for (const n of spec.nodes || []) {
+    const p = Object.keys(SPRITE_PREFIX).find(k => String(n.icon).startsWith(k));
+    out.add(p ? SPRITE_PREFIX[p] : "aws");
+  }
+  return [...out];
+}
+
+// URL of a vendor sprite, derived from the AWS sprite URL ("assets/aws-icons.svg?v=x" -> "assets/gcp-icons.svg?v=x").
+export function spriteUrl(name, awsUrl) {
+  return String(awsUrl || "assets/aws-icons.svg").replace("aws-icons", `${name}-icons`);
 }
 
 // ---------- layout ----------
@@ -366,7 +408,7 @@ function openZoom(svg, title) {
 // Public entry point: fetch sprite once, render spec into a <figure> appended to container.
 export async function renderDiagram(spec, container, opts = {}) {
   injectStyles();
-  await loadSprite(opts.spriteUrl || "assets/aws-icons.svg");
+  await Promise.all(spritesFor(spec).map(n => loadSprite(spriteUrl(n, opts.spriteUrl))));
   if (document.fonts && document.fonts.ready) { try { await document.fonts.ready; } catch (e) { /* ignore */ } }
   const fig = document.createElement("figure");
   fig.className = "qb-diagram";

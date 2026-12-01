@@ -11,8 +11,18 @@ Source format (one block per question, blocks separated by a line starting with 
     N alb1 alb "ALB" 1 0 ! standard web entry point   # "! reason" marks an implied node
     E r53>alb1 "healthy" hv                           # from>to  options: "label" -- <> x hv vh @r,c via=r,c;r,c
 Comments start with #. Icon may be an alias from ALIAS or a full icon file name.
+
+Other vendors (one sprite per vendor, see README "Vendor sprites"):
+    @Q007634 cols=3 sprite=azure      # bare icon names resolve in that vendor's aliases, then generic names
+    N fd frontdoor "Front Door" 0 1    # = az:frontdoor -> az-front-door-and-cdn-profiles
+    N u gen:users "Users" 0 0          # explicit vendor prefix: aws: az: gcp: gen:
+    N x az:dns-private-resolver "..."  # any icon of the pack by file-derived name (build_assets.py --list azure)
+`python3 tools/diagrams/dsl.py --aliases [aws|azure|gcp|generic]` prints the alias tables.
 """
 import json, pathlib, re, shlex, sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from build_assets import GENERIC_DIR, GENERIC_FROM_AWS, SPRITES, sprite_of
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SRC = ROOT / "tools/diagrams/src"
@@ -65,6 +75,102 @@ ALIAS = {
     "inspector": "amazon-inspector", "seclake": "amazon-security-lake", "controltower": "aws-control-tower", "lattice": "amazon-vpc-lattice", "pca": "aws-certificate-manager-certificate-authority", "flowlogs": "amazon-vpc-flow-logs", "tgwatt": "aws-transit-gateway-attachment", "ap": "amazon-simple-storage-service-general-access-points", "dnsfw": "amazon-route-53-resolver-dns-firewall",
 }
 
+# Azure Public Service Icons (build_assets.py --list azure shows every name)
+AZ_ALIAS = {
+    "vnet": "az-virtual-networks", "subnet": "az-subnet", "vm": "az-virtual-machine", "vmss": "az-vm-scale-sets",
+    "nic": "az-network-interfaces", "nsg": "az-network-security-groups", "asg": "az-application-security-groups",
+    "firewall": "az-firewalls", "fwpolicy": "az-azure-firewall-policy", "fwmanager": "az-azure-firewall-manager",
+    "vpngw": "az-virtual-network-gateways", "ergw": "az-virtual-network-gateways", "lng": "az-local-network-gateways",
+    "er": "az-expressroute-circuits", "erdirect": "az-expressroute-direct", "vwan": "az-virtual-wans", "vhub": "az-virtual-wan-hub",
+    "lb": "az-load-balancers", "appgw": "az-application-gateways", "waf": "az-web-application-firewall-policies-waf",
+    "frontdoor": "az-front-door-and-cdn-profiles", "cdn": "az-cdn-profiles", "tm": "az-traffic-manager-profiles",
+    "pe": "az-private-endpoints", "privatelink": "az-private-link", "pls": "az-private-link-service",
+    "dns": "az-dns-zones", "resolver": "az-dns-private-resolver", "bastion": "az-bastions", "nat": "az-nat",
+    "pip": "az-public-ip-addresses", "rt": "az-route-tables", "ddos": "az-ddos-protection-plans", "peering": "az-peerings",
+    "watcher": "az-network-watcher", "routeserver": "az-virtual-router", "avnm": "az-network-managers",
+    "appservice": "az-app-services", "plan": "az-app-service-plans", "functions": "az-function-apps",
+    "aks": "az-kubernetes-services", "aca": "az-worker-container-app", "acaenv": "az-container-apps-environments",
+    "aci": "az-container-instances", "acr": "az-container-registries", "batch": "az-batch-accounts",
+    "storage": "az-storage-accounts", "blob": "az-blob-block", "container": "az-storage-container",
+    "files": "az-storage-azure-files", "queue": "az-storage-queue", "table": "az-table", "disk": "az-disks",
+    "netapp": "az-azure-netapp-files", "databox": "az-data-box", "filesync": "az-storage-sync-services",
+    "sql": "az-sql-database", "sqlserver": "az-sql-server", "sqlmi": "az-sql-managed-instance", "elasticpool": "az-sql-elastic-pools",
+    "cosmos": "az-azure-cosmos-db", "redis": "az-cache-redis", "mysql": "az-azure-database-mysql-server",
+    "postgres": "az-azure-database-postgresql-server",
+    "eventhubs": "az-event-hubs", "eventgrid": "az-event-grid-topics", "systemtopic": "az-system-topic",
+    "servicebus": "az-azure-service-bus", "logicapps": "az-logic-apps", "apim": "az-api-management-services",
+    "adf": "az-data-factories", "synapse": "az-azure-synapse-analytics", "databricks": "az-azure-databricks",
+    "asa": "az-stream-analytics-jobs", "adx": "az-azure-data-explorer-clusters", "purview": "az-azure-data-catalog",
+    "keyvault": "az-key-vaults", "mi": "az-managed-identities", "entrausers": "az-users", "entragroups": "az-groups",
+    "enterpriseapps": "az-enterprise-applications", "appreg": "az-app-registrations", "ca": "az-conditional-access",
+    "pim": "az-entra-privleged-identity-management", "domainservices": "az-entra-domain-services",
+    "monitor": "az-monitor", "law": "az-log-analytics-workspaces", "appinsights": "az-application-insights",
+    "alerts": "az-alerts", "dcr": "az-data-collection-rules", "sentinel": "az-azure-sentinel",
+    "defender": "az-microsoft-defender-for-cloud", "policy": "az-policy", "mg": "az-management-groups",
+    "sub": "az-subscriptions", "rg": "az-resource-groups", "lighthouse": "az-azure-lighthouse", "advisor": "az-advisor",
+    "backup": "az-backup-vault", "rsv": "az-recovery-services-vaults", "migrate": "az-azure-migrate", "arc": "az-azure-arc",
+    "avd": "az-azure-virtual-desktop", "openai": "az-azure-openai", "aml": "az-azure-machine-learning",
+    "foundry": "az-ai-foundry", "search": "az-cognitive-search", "aiservices": "az-cognitive-services",
+    "devops": "az-azure-devops", "datagw": "az-on-premises-data-gateways", "costmgmt": "az-cost-management",
+}
+# Google Cloud icons (legacy product set; gcp-u-* = 512 px Unique icons, gcp-cat-* = Category icons)
+GCP_ALIAS = {
+    "vpc": "gcp-virtual-private-cloud", "gce": "gcp-compute-engine", "vm": "gcp-compute-engine",
+    "gke": "gcp-google-kubernetes-engine", "run": "gcp-cloud-run", "functions": "gcp-cloud-functions",
+    "appengine": "gcp-app-engine", "batch": "gcp-batch", "lb": "gcp-cloud-load-balancing", "cdn": "gcp-cloud-cdn",
+    "armor": "gcp-cloud-armor", "dns": "gcp-cloud-dns", "nat": "gcp-cloud-nat", "router": "gcp-cloud-router",
+    "vpn": "gcp-cloud-vpn", "interconnect": "gcp-cloud-interconnect", "partner": "gcp-partner-interconnect",
+    "psc": "gcp-private-service-connect", "firewall": "gcp-cloud-firewall-rules", "ncc": "gcp-network-connectivity-center",
+    "ids": "gcp-cloud-ids", "iap": "gcp-identity-aware-proxy", "iam": "gcp-identity-and-access-management",
+    "kms": "gcp-key-management-service", "hsm": "gcp-cloud-hsm", "ekm": "gcp-cloud-ekm", "secrets": "gcp-secret-manager",
+    "scc": "gcp-security-command-center", "acm": "gcp-access-context-manager", "dlp": "gcp-data-loss-prevention-api",
+    "beyondcorp": "gcp-beyondcorp", "wif": "gcp-workload-identity-pool", "binauthz": "gcp-binary-authorization",
+    "cas": "gcp-certificate-authority-service", "audit": "gcp-cloud-audit-logs",
+    "gcs": "gcp-cloud-storage", "bigquery": "gcp-bigquery", "bigtable": "gcp-bigtable", "spanner": "gcp-cloud-spanner",
+    "sql": "gcp-cloud-sql", "firestore": "gcp-firestore", "memorystore": "gcp-memorystore", "filestore": "gcp-filestore",
+    "pd": "gcp-persistent-disk", "pubsub": "gcp-pubsub", "dataflow": "gcp-dataflow", "dataproc": "gcp-dataproc",
+    "composer": "gcp-cloud-composer", "datafusion": "gcp-cloud-data-fusion", "dataplex": "gcp-dataplex",
+    "datastream": "gcp-datastream", "looker": "gcp-looker", "vertex": "gcp-vertexai", "dms": "gcp-database-migration-service",
+    "transfer": "gcp-transfer", "logging": "gcp-cloud-logging", "monitoring": "gcp-cloud-monitoring",
+    "build": "gcp-cloud-build", "deploy": "gcp-cloud-deploy", "ar": "gcp-artifact-registry", "scheduler": "gcp-cloud-scheduler",
+    "tasks": "gcp-cloud-tasks", "eventarc": "gcp-eventarc", "workflows": "gcp-workflows",
+    "apigee": "gcp-apigee-api-platform", "apigw": "gcp-cloud-api-gateway", "apis": "gcp-cloud-apis",
+    "project": "gcp-project", "billing": "gcp-billing", "generic": "gcp-cloud-generic",
+}
+VENDORS = {  # DSL prefix -> (sprite, alias table)
+    "aws": ("aws", ALIAS), "az": ("azure", AZ_ALIAS), "azure": ("azure", AZ_ALIAS),
+    "gcp": ("gcp", GCP_ALIAS), "gen": ("generic", {}), "generic": ("generic", {}),
+}
+GENERIC = {p.stem for p in GENERIC_DIR.glob("*.svg")} | {g[4:] for g in GENERIC_FROM_AWS}
+GROUP_TYPES = {  # keep in step with GROUP_STYLE in js/diagram.js
+    "aws-cloud", "region", "az", "vpc", "public-subnet", "private-subnet", "security-group", "onprem", "edge", "account", "generic",
+    "subscription", "resource-group", "vnet", "subnet", "azure-region", "management-group",
+    "organization", "project", "gcp-vpc", "gcp-subnet", "gcp-region", "zone", "perimeter",
+    "dbx-account", "workspace", "catalog", "cloud", "tf-org", "tf-workspace", "vault-cluster", "vault-namespace",
+}
+
+
+def resolve_icon(icon, default="aws"):
+    """Map a DSL icon (alias, vendor:alias, vendor:file-name or full icon name) to the sprite icon name."""
+    explicit = ":" in icon
+    vendor, name = icon.split(":", 1) if explicit else (default, icon)
+    if vendor not in VENDORS:
+        raise ValueError(f"unknown icon vendor {vendor!r} in {icon!r}")
+    sprite, table = VENDORS[vendor]
+    if sprite == "aws":
+        return table.get(name, name)
+    prefix = SPRITES[sprite][1]
+    if name in table:
+        return table[name]
+    if name.startswith(prefix):
+        return name
+    if sprite == "generic" or not explicit:
+        if name in GENERIC:
+            return "gen-" + name
+        if sprite == "generic":
+            raise ValueError(f"unknown generic icon {icon!r} (have: {', '.join(sorted(GENERIC))})")
+    return prefix + name
+
 
 def parse_range(s):
     a, _, b = s.partition("-")
@@ -78,8 +184,14 @@ def num(s):
 def parse_block(lines):
     head = shlex.split(lines[0][1:])
     spec = {"id": head[0]}
+    default = "aws"
     for kv in head[1:]:
         k, v = kv.split("=")
+        if k == "sprite":
+            if v not in VENDORS:
+                raise ValueError(f"{spec['id']}: unknown sprite {v!r}")
+            default = v
+            continue
         spec[{"cols": "cols", "w": "width", "pr": "padRight"}[k]] = int(v)
     groups, nodes, edges = [], [], []
     for raw in lines[1:]:
@@ -96,10 +208,12 @@ def parse_block(lines):
         tok = shlex.split(rest)
         if kind == "G":
             gid, gtype, label, rows, cols = tok
+            if gtype not in GROUP_TYPES:
+                raise ValueError(f"{spec['id']}: unknown group type {gtype!r}")
             groups.append({"id": gid, "type": gtype, "label": label, "rows": parse_range(rows), "cols": parse_range(cols)})
         elif kind == "N":
             nid, icon, label, row, col = tok
-            n = {"id": nid, "icon": ALIAS.get(icon, icon), "label": label.replace("\\n", "\n"), "row": num(row), "col": num(col)}
+            n = {"id": nid, "icon": resolve_icon(icon, default), "label": label.replace("\\n", "\n"), "row": num(row), "col": num(col)}
             if implied:
                 n["implied"] = implied.strip()
             nodes.append(n)
@@ -117,6 +231,9 @@ def parse_block(lines):
             edges.append(e)
         else:
             raise ValueError(f"{spec['id']}: unknown line {raw!r}")
+    sprites = sorted({sprite_of(n["icon"]) for n in nodes})
+    if sprites and sprites != ["aws"]:
+        spec["sprite"] = sprites[0] if len(sprites) == 1 else sprites
     spec.update({"groups": groups, "nodes": nodes, "edges": edges})
     ids = [n["id"] for n in nodes] + [g["id"] for g in groups]
     for e in edges:
@@ -142,6 +259,13 @@ def compile_file(path):
 
 
 def main():
+    if sys.argv[1:2] == ["--aliases"]:
+        want = sys.argv[2] if len(sys.argv) > 2 else None
+        tables = {"aws": ALIAS, "azure": AZ_ALIAS, "gcp": GCP_ALIAS, "generic": {g: "gen-" + g for g in sorted(GENERIC)}}
+        for k, t in tables.items():
+            if want in (None, k):
+                print(f"[{k}]\n" + "\n".join(f"  {a:14} {v}" for a, v in sorted(t.items())))
+        return
     files = [SRC / a for a in sys.argv[1:]] or sorted(SRC.glob("*.txt"))
     total = []
     for f in files:
