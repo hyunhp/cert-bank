@@ -13,6 +13,7 @@ They are rendered in the browser by `js/diagram.js` from small grid specs in `di
 | `tools/diagrams/icons/generic/*.svg` | Hand-made neutral icons (notebook, cluster, pipeline, key, ...) for the generic sprite. |
 | `tools/diagrams/src/*.txt` + `dsl.py` | Compact batch sources (one file per category) compiled into `diagrams/<QID>.json`. |
 | `tools/diagrams/build_assets.py` | Regenerates the sprite and manifest. Run after any spec or module change. |
+| `tools/diagrams/fetch_icons.py` | Downloads the vendor icon packs (pinned, hash-checked) into `~/.cache/cert-bank-icons`. |
 | `tools/diagrams/check.py` | Consistency + layout lint in a real browser, optional screenshots. |
 | `tools/diagrams/rejected.txt` | Candidates reviewed and deliberately left without a diagram. |
 | `tools/diagrams/preview.html` | Renders every diagram with lint results (serve the repo root over HTTP). |
@@ -71,9 +72,28 @@ They are rendered in the browser by `js/diagram.js` from small grid specs in `di
   explicitly; `az:dns-private-resolver` = any pack icon by file-derived name. Unknown group types are errors.
 - Databricks and HashiCorp publish no architecture icon set: use generic icons + text labels, never company
   or product logos. Add a missing generic symbol as a 48x48 stroke SVG (`#232F3E`, width 2) in `icons/generic/`.
-- Licensing: Azure icons may be used in architecture diagrams, training and documentation (Microsoft's icon terms;
-  no other rights, don't crop/flip/distort them). Google Cloud icons are for architecture diagrams of Google Cloud.
-  AWS icons are for AWS architecture diagrams; only the neutral "general resource" glyphs are reused as generics.
+- Licensing: Azure icons may be used in architecture diagrams, training and documentation (Microsoft's icon terms,
+  `Microsoft_Terms_of_Use.pdf` in the zip; no other rights, don't crop/flip/distort them). Google Cloud icons: the
+  icon page (cloud.google.com/icons) offers them "for your diagrams, technical documentation, and more" and states
+  no separate licence; use them only for diagrams of Google Cloud. AWS icons are for AWS architecture diagrams (AWS
+  Customer Agreement); only the neutral "general resource" glyphs are reused as generics. The packs themselves are
+  never committed: only the icons a spec uses end up in the sprites.
+
+## Icon packs
+```bash
+python3 tools/diagrams/fetch_icons.py            # -> ~/.cache/cert-bank-icons (or: fetch_icons.py DIR)
+```
+| Cache folder | Source | Pin |
+|---|---|---|
+| `aws-mermaid-icons/svg` | github.com/harmalh/aws-mermaid-icons | git commit `AWS_COMMIT` |
+| `azure` | Azure_Public_Service_Icons_V25.zip (arch-center.azureedge.net) | sha256 in `PACKS` |
+| `gcp-legacy`, `gcp-core`, `gcp-cat` | google-cloud-legacy-icons.zip, core-products-icons.zip, category-icons.zip (services.google.com) | sha256 in `PACKS` |
+- A hash mismatch stops the script (the vendor replaced the file): review the new pack, update `PACKS`, rebuild and
+  check that existing sprites change only where intended. Reruns skip packs already present.
+- `build_assets.py` takes any pack not given on the command line from `~/.cache/cert-bank-icons`; for another
+  folder, `fetch_icons.py` prints the full `--aws/--azure/--gcp` command.
+- Check (2026-12-01): a fresh fetch + `build_assets.py` with the old sprites deleted rebuilds all four sprites and
+  `diagrams/index.json` byte-identical.
 
 ## What `check.py` verifies
 - The spec's `keyHash` (written by `dsl.py`: hash of the question's correct option text(s) when it was drawn) still
@@ -94,11 +114,12 @@ line (right/left for vertical lines, above/below for horizontal ones), avoiding 
 ## Workflow
 ```bash
 python3 tools/diagrams/dsl.py                                     # src/*.txt -> diagrams/*.json
-python3 tools/diagrams/build_assets.py --aws AWS_SVG_DIR --azure AZURE_DIR --gcp DIR1,DIR2   # sprites + manifest
+python3 tools/diagrams/fetch_icons.py                             # once per machine: icon packs -> ~/.cache
+python3 tools/diagrams/build_assets.py                            # sprites + manifest (packs from the cache)
 python3 tools/diagrams/check.py --shots /tmp/diagram-shots        # must print OK
 python3 tools/diagrams/site_test.py                               # must print FAILS: []
 ```
-`build_assets.py` with only the AWS folder (or none) still works: icons already in a sprite are reused, so
+`build_assets.py` without some or all packs still works: icons already in a sprite are reused, so
 only brand-new icons need their pack. Samples per vendor: `src/v-samples.txt`.
 Icons: official [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/), taken from the
 `svg/` folder of github.com/harmalh/aws-mermaid-icons; [Azure Public Service Icons](https://learn.microsoft.com/azure/architecture/icons/);

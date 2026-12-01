@@ -22,10 +22,12 @@ idx = json.load(open(pathlib.Path(ROOT, "data", "exams-index.json"), encoding="u
 files = sorted(pathlib.Path(ROOT, "data", "study").glob("*.json"))
 check("study guides present", len(files) >= 12, [f.stem for f in files])
 check("index lists every guide", sorted(idx.get("study", {})) == [f.stem for f in files])
-study_js = open(pathlib.Path(ROOT, "js", "study.js"), encoding="utf-8").read()
-study_block = study_js[study_js.index("STUDY_EXAMS"):study_js.index("].map(", study_js.index("STUDY_EXAMS"))]
-study_codes = set(re.findall(r'\["([A-Z][A-Z0-9-]+)", "', study_block))
-check("STUDY_EXAMS in js/study.js lists every guide (else the guide is silently hidden)", set(idx.get("study", {})) <= study_codes, sorted(set(idx.get("study", {})) - study_codes))
+study_html = open(pathlib.Path(ROOT, "study.html"), encoding="utf-8").read()
+study_block = study_html[study_html.index("const EXAM_LIST"):study_html.index("// </exam-list>")]
+study_codes = set(re.findall(r'\["([A-Z][A-Z0-9-]+)","', study_block))
+check("EXAM_LIST in study.html lists every guide (else the guide is silently hidden)", set(idx.get("study", {})) <= study_codes, sorted(set(idx.get("study", {})) - study_codes))
+check("EXAM_LIST in study.html lists every exam in exam-specs.json, in its order",
+      re.findall(r'\["([A-Z][A-Z0-9-]+)","', study_block) == [k for k, v in specs.items() if isinstance(v, dict)])
 for f in files:
     g = json.load(open(f, encoding="utf-8"))
     codes = {d["code"] for d in (specs[f.stem]["domains"] if f.stem in specs else g["domains"])}

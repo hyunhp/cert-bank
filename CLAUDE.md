@@ -13,9 +13,12 @@ generators) must group by `examDomain`/`examTask`, never by `domainCode`/`taskId
 Section filter chips (domain/task, `#exam=X&d=D4&t=T4.1`), per-domain accuracy (localStorage only, not in the bookmark
 backup) and the mock exam "one section only" option read `data/exam-specs.json`, `exam-domains.json` and
 `exam-tasks.json` (English task names; keep it in step with `tools/qgen/tasks.json`).
-Vendors: `exam-specs.json` gives each exam a `vendor`; `index.html` has `EXAMS` (code, name, vendor) and `VENDORS`
-(the tabs). Exam codes are globally unique (Palantir codes start with `PLTR-`), so links, bookmarks and stats carry no
-vendor. Retired exams: once `lastDay` in `exam-specs.json` has passed, index.html (`isRetired`) and js/study.js move the exam to the `Archive` tab by itself (keep `LAST_DAY` in step); nothing is deleted. The static `exams/` list and hub move it at build time (`build.py` `retired`), so rebuild the day after a `lastDay` (site_test fails until then).
+Exam list (one source, owner 2026-12-01): `exam-specs.json` gives each exam `name`, `vendor`, `level` (and `lastDay`); key
+order = display order inside each vendor tab and level; `_vendors` = vendor tabs in order. `build.py` writes the
+`// <exam-list>` block (`EXAM_LIST`, `LAST_DAY`, `VENDORS`) inline in index.html and study.html (no extra request before the
+picker paints; never edit it by hand) and `?v=` stamps on `assets/site.css`/`chrome.css` in every page; site_test fails when stale.
+Exam codes are globally unique (Palantir codes start with `PLTR-`), so links, bookmarks and stats carry no
+vendor. Retired exams: once `lastDay` in `exam-specs.json` has passed, index.html (`isRetired`) and js/study.js move the exam to the `Archive` tab by itself; nothing is deleted. The static `exams/` list and hub move it at build time (`build.py` `retired`), so rebuild the day after a `lastDay` (site_test fails until then).
 Keep the `aws_qbank_*` localStorage keys: renaming them would wipe every user's bookmarks and history.
 Palantir exams publish a percent pass mark (`passingPct`) and no domain weights (`weightsAssumed`, equal weights).
 **Before any `PLTR-*` work read `tools/qgen/PALANTIR.md`** (official facts and writing rules).
@@ -34,7 +37,7 @@ not through qgen) and mark terms from `data/glossary.json` with tap/hover popove
 `tools/study/README.md` for the glossary rules and the planned (unbuilt) backend design.
 Static site pages (crawlable, no JS): `exams/` (list + one hub per exam), `about.html`, `privacy.html`, `sitemap.xml`,
 `assets/site.css`, all written by `python3 tools/site/build.py` from the data, `content/domain-briefs.json` (hand-written
-per exam|domain) and EXAMS in index.html. Never hand-edit the output; qgen `stamp` (ingest/share) and `changes.py`
+per exam|domain) and exam-specs.json. Never hand-edit the output (also the `<exam-list>` blocks and CSS `?v=` stamps); qgen `stamp` (ingest/share) and `changes.py`
 rerun it, and `tools/site_test.py` fails when a page is stale. Indexable = sitemap pages only; tool screens (study.html)
 carry `noindex`. Hosting stays GitHub Pages, no ads (owner 2026-11-13).
 Guides: `content/guides/{en,ko}/<slug>.html` is the ONLY source of all 54 guides (owner 2026-11-13; blogger-publisher's
@@ -109,5 +112,7 @@ answer), stem length. `python3 tools/qgen/length_bias.py <batch>` lists the ques
   same folder); write: `... ingest <batch>`
 - Docs for writers/reviewers: `python3 tools/learn_fetch.py [--grep "<terms>"] <url>` (shared text cache in
   ~/.cache/cert-bank-docs; batches list their pages as `# src: <url>` lines so reviewers reuse them)
-- Tests (all must pass before commit):
-  `node tools/mock_unit_test.mjs && python3 tools/study_test.py && python3 tools/mock_e2e_test.py && python3 tools/mock_link_test.py && python3 tools/bookmark_backup_test.py && python3 tools/loading_perf_test.py && python3 tools/domain_filter_test.py && python3 tools/vendor_tabs_test.py && python3 tools/explain_format_test.py && python3 tools/data_scope_test.py && python3 tools/changes_test.py && python3 tools/resume_test.py && python3 tools/support_test.py && python3 tools/site_test.py && python3 tools/diagrams/scroll_ui_test.py && python3 tools/diagrams/check.py && python3 tools/diagrams/site_test.py`
+- Tests (all must pass before commit): `python3 tools/run_tests.py` (every suite, 4 in parallel, ~80 s; a suite that
+  fails is retried once alone and reported FLAKY if it then passes; `-j 1` runs them in order; words after it pick suites).
+  The suite list lives in `tools/run_tests.py`. GitHub Actions (`.github/workflows/tests.yml`) runs the same on every PR,
+  push to main and daily; add a new suite to `SUITES` there.

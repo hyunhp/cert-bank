@@ -10,7 +10,7 @@ import html, json, pathlib, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "site"))
-from build import index_js, LEVELS  # noqa: E402
+from build import exams_from_specs, LEVELS  # noqa: E402
 
 OUT = ROOT / "assets" / "og"
 VENDOR_COLOR = {"aws": "#FF9900", "palantir": "#9AA5B1", "azure": "#3B9BFF", "gcp": "#34A853", "databricks": "#FF5F46",
@@ -46,7 +46,7 @@ BRAND = '<div class="brand"><span class="mark">cb</span>cert-bank</div>'
 
 def main():
     from playwright.sync_api import sync_playwright
-    exams, vendors = index_js()
+    exams, vendors = exams_from_specs()
     vname = dict(vendors)
     specs = json.loads((ROOT / "data" / "exam-specs.json").read_text(encoding="utf-8"))
     OUT.mkdir(parents=True, exist_ok=True)
