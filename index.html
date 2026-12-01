@@ -22,7 +22,14 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- not render-blocking: the page (and its data fetches) start before the web fonts arrive; display=swap shows fallback text meanwhile -->
-<script>document.documentElement.classList.add("js")</script>
+<script>document.documentElement.classList.add("js");
+// Start the data chain while the rest of the page is still parsing: exams-index.json, then the linked exam file and the
+// four meta files. The main script takes these promises (once each) instead of fetching again; any failure here is ignored.
+(function(){try{var E=window.qbEarly={};var idx=E.idx=fetch("./data/exams-index.json",{cache:"no-cache"}).then(function(r){if(!r.ok)throw new Error("index "+r.status);return r.json()});
+var m=/[#&]exam=([A-Z0-9-]+)/.exec(location.hash);E.meta={};
+idx.then(function(d){["exam-specs.json","exam-domains.json","exam-tasks.json","exam-shared-tasks.json"].forEach(function(n){var v=d.files&&d.files[n];E.meta[n]=fetch("./data/"+n+(v?"?v="+v:""),v?{}:{cache:"no-cache"})});
+if(m&&d.exams&&d.exams[m[1]])E.exam={code:m[1],res:fetch("./data/"+m[1]+".json?v="+d.exams[m[1]].v)}}).catch(function(){})}catch(e){}})();
+</script>
 <link rel="stylesheet" href="assets/chrome.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap"></noscript>
@@ -564,7 +571,8 @@ let metaLoad = null;
 function loadMeta(){
   if (!metaLoad) metaLoad = (async () => {
     const idx = await loadDataIndex();
-    const get = name => { const v = idx && idx.files && idx.files[name]; return fetchData(`./data/${name}`, v).then(r => r.ok ? r.json() : {}); };
+    const get = name => { const v = idx && idx.files && idx.files[name];
+      return (takeEarly("meta", name) || fetchData(`./data/${name}`, v)).then(r => r.ok ? r.json() : {}); };
     try { const [specs, map, tasks, tmap] = await Promise.all([get("exam-specs.json"), get("exam-domains.json"), get("exam-tasks.json"), get("exam-shared-tasks.json")]); meta = { specs, map, tasks, tmap }; }
     catch (e) { metaLoad = null; console.warn("Domain data unavailable", e); }
     return meta;
@@ -896,11 +904,20 @@ function shuffle(arr){
 // data/exams-index.json is tiny and always revalidated; it carries a content hash per exam file.
 // Exam files are then requested as data/<EXAM>.json?v=<hash>, so the browser can reuse its
 // cached copy until the file actually changes, and only the exams you open are downloaded.
+const FIRST_CARDS = 30, CARD_CHUNK = 120;   // renderList: cards drawn at once, then per chunk
+let renderToken = 0;
 let dataIndex = null;
+// A response the <head> script already requested (window.qbEarly); each one is handed out once, then normal fetches apply.
+function takeEarly(kind, key){
+  const E = window.qbEarly; if (!E) return null;
+  if (kind === "exam") { if (E.exam && E.exam.code === key) { const r = E.exam.res; E.exam = null; return r; } return null; }
+  const r = E.meta && E.meta[key]; if (r) delete E.meta[key]; return r || null;
+}
 function loadDataIndex(){
   if (!dataIndex) {
-    dataIndex = fetch("./data/exams-index.json", { cache: "no-cache" })
-      .then(r => { if (!r.ok) throw new Error("index " + r.status); return r.json(); })
+    const early = window.qbEarly && window.qbEarly.idx;   // started in <head>
+    dataIndex = (early || fetch("./data/exams-index.json", { cache: "no-cache" })
+      .then(r => { if (!r.ok) throw new Error("index " + r.status); return r.json(); }))
       .catch(e => { console.warn("Data index unavailable, falling back to direct loads", e); return null; });
   }
   return dataIndex;
@@ -913,7 +930,7 @@ function loadExam(code){
       try {
         const idx = await loadDataIndex();
         const v = idx && idx.exams && idx.exams[code] ? idx.exams[code].v : "";
-        const res = await fetchData(`./data/${code}.json`, v);
+        const res = await (takeEarly("exam", code) || fetchData(`./data/${code}.json`, v));
         if (!res.ok) throw new Error("HTTP " + res.status);
         cache[code] = await res.json();
         cache[code].forEach(d => { d._exam = code; });
@@ -1322,9 +1339,22 @@ async function renderList(opts){
   currentQMap = new Map(displayDocs.map(d => [d.id, d]));
   const one = filt.q && selectedExam !== BOOKMARKS_CODE
     ? `<div class="onebar"><span>One shared question from ${esc(selectedExam)}</span><button class="linkbtn" data-allq type="button">Show all ${nf(all.length)} questions →</button></div>` : "";
-  area.innerHTML = `${one}<div class="qlist">${displayDocs.map(questionCard).join("")}</div>`;
+  // The first cards go in at once so the screen fills fast; the rest follow in chunks on the next tasks
+  // (a phone spends ~200 ms building 500 cards). A newer render cancels the chunks of an older one.
+  const token = ++renderToken;
+  const first = displayDocs.slice(0, FIRST_CARDS), rest = displayDocs.slice(FIRST_CARDS);
+  area.innerHTML = `${one}<div class="qlist">${first.map(questionCard).join("")}</div>`;
+  if (!performance.getEntriesByName("qb-first-card").length) performance.mark("qb-first-card");   // first questions on screen (perf tests)
   if (one) requestAnimationFrame(() => { const el = area.querySelector(".onebar"); if (el) el.scrollIntoView({ block: "start" }); });
-  displayDocs.forEach(d => applyCardState(d.id));
+  first.forEach(d => applyCardState(d.id));
+  const list = area.querySelector(".qlist");
+  (function more(at){
+    if (token !== renderToken || at >= rest.length) { if (token === renderToken) updateResumeBtn(); return; }
+    const part = rest.slice(at, at + CARD_CHUNK);
+    list.insertAdjacentHTML("beforeend", part.map(questionCard).join(""));
+    part.forEach(d => applyCardState(d.id));
+    setTimeout(() => more(at + CARD_CHUNK), 0);
+  })(0);
   saveResume();
   warmDiagrams(displayDocs);
   ensureExplanations(displayDocs);   // start fetching right away so the first reveal rarely waits
