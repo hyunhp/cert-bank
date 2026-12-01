@@ -556,6 +556,8 @@ def main():
     sm = ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
           + "".join(f"  <url><loc>{BASE}{u}</loc></url>\n" for u in urls) + "</urlset>\n")
     write("sitemap.xml", sm, changed, check)
+    import readme   # README totals and exam table come from the same data (tools/site/readme.py)
+    changed += readme.update(exams, vendors, specs, LEVELS, retired, TODAY, check)
     if check:
         if changed:
             print("stale (run python3 tools/site/build.py):", *changed, sep="\n  ")
