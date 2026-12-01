@@ -2,6 +2,7 @@
 
     python3 tools/diagrams/dsl.py            # compile every src file
     python3 tools/diagrams/dsl.py multi.txt  # compile one file
+    python3 tools/diagrams/dsl.py --confirm Q001050   # also accept Q001050's changed answer (see "Key hash")
 
 Source format (one block per question, blocks separated by a line starting with @):
     @Q001050 cols=2 w=440 pr=0
@@ -18,8 +19,13 @@ Other vendors (one sprite per vendor, see README "Vendor sprites"):
     N u gen:users "Users" 0 0          # explicit vendor prefix: aws: az: gcp: gen:
     N x az:dns-private-resolver "..."  # any icon of the pack by file-derived name (build_assets.py --list azure)
 `python3 tools/diagrams/dsl.py --aliases [aws|azure|gcp|generic]` prints the alias tables.
+
+Key hash: every spec stores "keyHash", a hash of the question's correct option text(s) when the diagram was drawn
+(read from data/). check.py fails when the keyed text has changed since. A recompile keeps the stored hash unless the
+drawing itself changed or the id is confirmed: after checking that the diagram still fits the new answer, run
+    python3 tools/diagrams/dsl.py --confirm Q001050,Q002200
 """
-import json, pathlib, re, shlex, sys
+import hashlib, json, pathlib, re, shlex, sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from build_assets import GENERIC_DIR, GENERIC_FROM_AWS, SPRITES, sprite_of
@@ -172,6 +178,43 @@ def resolve_icon(icon, default="aws"):
     return prefix + name
 
 
+_keyed = None
+def keyed_texts():
+    """{question id: its correct option texts} over every exam file in data/."""
+    global _keyed
+    if _keyed is None:
+        _keyed = {}
+        for f in (ROOT / "data").glob("*.json"):
+            if re.fullmatch(r"[A-Z]+(?:-[A-Z0-9]+)+\.json", f.name):
+                for q in json.loads(f.read_text(encoding="utf-8")):
+                    _keyed[q["id"]] = [c["text"] for c in q["choices"] if c["key"] in q["correctKeys"]]
+    return _keyed
+
+
+def key_hash(texts):
+    """Short hash of a question's correct option text(s); order and whitespace do not count."""
+    norm = sorted(re.sub(r"\s+", " ", t).strip() for t in texts)
+    return hashlib.sha1("\n".join(norm).encode("utf-8")).hexdigest()[:12]
+
+
+def with_key_hash(spec, old, confirm):
+    """The spec with "keyHash" after its id: the current answer's hash for a new or redrawn diagram or a confirmed id,
+    else the stored one (so check.py keeps reporting a changed answer until someone looks at the drawing)."""
+    texts = keyed_texts().get(spec["id"])
+    drawing = lambda d: {k: v for k, v in d.items() if k != "keyHash"}
+    if texts is None:
+        h = (old or {}).get("keyHash")
+    elif old is None or "keyHash" not in old or drawing(old) != spec or spec["id"] in confirm:
+        h = key_hash(texts)
+    else:
+        h = old["keyHash"]
+    out = {"id": spec["id"]}
+    if h:
+        out["keyHash"] = h
+    out.update({k: v for k, v in spec.items() if k != "id"})
+    return out
+
+
 def parse_range(s):
     a, _, b = s.partition("-")
     return [float(a) if "." in a else int(a), float(b) if "." in b else int(b)] if b else [int(a), int(a)]
@@ -243,7 +286,7 @@ def parse_block(lines):
     return spec
 
 
-def compile_file(path):
+def compile_file(path, confirm=()):
     blocks, cur = [], None
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.startswith("@"):
@@ -253,7 +296,10 @@ def compile_file(path):
     out = []
     for b in blocks:
         spec = parse_block(b)
-        (OUT / f"{spec['id']}.json").write_text(json.dumps(spec, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+        dest = OUT / f"{spec['id']}.json"
+        old = json.loads(dest.read_text(encoding="utf-8")) if dest.exists() else None
+        spec = with_key_hash(spec, old, set(confirm))
+        dest.write_text(json.dumps(spec, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
         out.append(spec["id"])
     return out
 
@@ -266,10 +312,15 @@ def main():
             if want in (None, k):
                 print(f"[{k}]\n" + "\n".join(f"  {a:14} {v}" for a, v in sorted(t.items())))
         return
-    files = [SRC / a for a in sys.argv[1:]] or sorted(SRC.glob("*.txt"))
+    args, confirm = sys.argv[1:], []
+    if "--confirm" in args:
+        i = args.index("--confirm")
+        confirm = args[i + 1].split(",")
+        del args[i:i + 2]
+    files = [SRC / a for a in args] or sorted(SRC.glob("*.txt"))
     total = []
     for f in files:
-        ids = compile_file(f)
+        ids = compile_file(f, confirm)
         total += ids
         print(f"{f.name}: {len(ids)} specs")
     dup = {i for i in total if total.count(i) > 1}

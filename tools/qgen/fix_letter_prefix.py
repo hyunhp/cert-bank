@@ -7,6 +7,8 @@ import json, pathlib, re
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PAT = re.compile(r"(\*\*[A-F]\. )[A-F]=\s*")
+# older form: the name was not split off, so the line reads "**B. (correct):** C=Name: why"
+PAT2 = re.compile(r"\*\*([A-F])\. \(correct\):\*\* [A-F]=\s*(.{2,120}?):\s+")
 
 
 def main():
@@ -16,6 +18,8 @@ def main():
         n = 0
         for k, v in d.items():
             new, c = PAT.subn(r"\1", v)
+            new, c2 = PAT2.subn(lambda m: f"**{m.group(1)}. {m.group(2)} (correct):** ", new)
+            c += c2
             if c:
                 d[k] = new; n += c
         if n:

@@ -31,7 +31,8 @@ exam guide only.
 **Before any `VLT-*` (HashiCorp Vault) work read `tools/qgen/VAULT.md`**; facts are checked on developer.hashicorp.com only.
 Markdown notes (TODO.md, handoffs, PR bodies, reports) are written as compressed key summaries: follow `.claude/skills/md-summary/SKILL.md`.
 Open work items are in `TODO.md` — read it at the start of a session, starting with its **Now** section (warm
-start: what is in progress, on which branch, what comes next). Update that section in every PR you merge.
+start: what is in progress, on which branch, what comes next; keep it to ~10 short bullets of current state). Update
+that section in every PR you merge; move superseded detail to `TODO-LOG.md` (history, newest first).
 Study guide: `study.html` + `js/study.js` read `data/study/<EXAM>.json` (day-by-day plans, edited directly,
 not through qgen) and mark terms from `data/glossary.json` with tap/hover popovers (EN + KO). See
 `tools/study/README.md` for the glossary rules and the planned (unbuilt) backend design.

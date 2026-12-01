@@ -4,7 +4,9 @@
     python3 tools/qgen/qgen.py stamp                   # write examDomain / examTask (the exam's own domain and task) into every data file
     python3 tools/qgen/qgen.py check tools/qgen/batches/AIB-C01/b01.txt   # validate only
     python3 tools/qgen/qgen.py ingest tools/qgen/batches/AIB-C01/b01.txt  # validate + write data/*.json
+        (--force: let an older batch file overwrite questions a later file rewrote; see writers.json below)
     python3 tools/qgen/qgen.py report                  # all exams vs target
+    python3 tools/qgen/qgen.py lint                    # old service names / closed-service keys in the published bank
     python3 tools/qgen/qgen.py share MLA-C02           # apply the sharing rule in tools/qgen/shares.json
 
 Sharing rules (tools/qgen/shares.json): {"MLA-C02": {"from": "MLA-C01", "exclude": ["Q000955", ...]}} makes every
@@ -55,7 +57,10 @@ everything else untouched; they go in the same kind of separate file as explain-
     V: AIP Chatbot Studio, AIP Logic
 
 Ingest is idempotent: each block is identified by a hash of its stem, so re-ingesting an edited batch
-updates the same question id instead of adding a duplicate. Choices are re-ordered so correct-answer
+updates the same question id instead of adding a duplicate. tools/qgen/writers.json records which batch file last
+wrote a question's stem/options and its explanation (and the ingest order of every file); check and ingest refuse a
+block whose question was rewritten since by a file ingested later ("superseded by <file>"): edit that file, or
+pass --force to make the older file win on purpose. Choices are re-ordered so correct-answer
 positions stay balanced per exam, and the batch is rejected on schema errors, near-duplicates, or
 a correct answer that is conspicuously the longest option too often.
 """
@@ -66,6 +71,8 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")   # Windows consoles 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DATA = ROOT / "data"
 STATE = ROOT / "tools/qgen/ingested.json"          # block hash -> question id
+WRITERS = ROOT / "tools/qgen/writers.json"         # which batch file last wrote each question (see load_writers)
+BATCHES = ROOT / "tools/qgen/batches"
 
 
 def read_json(path, default=None):
@@ -88,6 +95,72 @@ def load_state():
 
 def save_state(state):
     write_json(STATE, state, ascii_only=True, sort_keys=True)
+
+
+# ---------------------------------------------------------------- writers ledger
+# {"files": {"SAA-C03/f05.txt": 812, ...}       ingest sequence number of each batch file's latest ingest
+#  "stem": {"Q001742": "ANS-C01/f34.txt"},       latest writer of the stem/options
+#  "explanation": {"Q011049": "DBX-DEP/e90.txt"}} latest writer of the explanation
+# A question without an entry has had one writer only (the batch that created it), so nothing can supersede it yet.
+# Backfilled on 2026-12-01 by tools/qgen/writers_backfill.py (file order = git order in which the files were added).
+WRITER_KINDS = ("stem", "explanation")
+
+
+def load_writers():
+    w = read_json(WRITERS, {})
+    return {"files": w.get("files", {}), **{k: w.get(k, {}) for k in WRITER_KINDS}}
+
+
+def save_writers(w):
+    write_json(WRITERS, {k: dict(sorted(w[k].items())) for k in ("files",) + WRITER_KINDS}, ascii_only=True)
+
+
+def batch_key(path):
+    """How the ledger names a batch file: its path under tools/qgen/batches ("ANS-C01/f02.txt"), else the absolute path."""
+    p = pathlib.Path(path).resolve()
+    try:
+        return p.relative_to(BATCHES.resolve()).as_posix()
+    except ValueError:
+        return p.as_posix()
+
+
+def block_writes(i, prev):
+    """(stem?, explanation?) a block writes. A short full block keeps a detailed explanation that has the same choices."""
+    if i.get("services_only"):
+        return False, False
+    if i.get("explain_only"):
+        return False, True
+    keeps = bool(prev and not i["bg"] and prev["explanation"].startswith(RICH) and same_choices(prev, i))
+    return True, not keeps
+
+
+def superseded_errors(key, blocks, writers, force):
+    """Blocks whose question was written, after this file's own latest ingest, by another batch file.
+    `blocks` is a list of (where, qid, writes_stem, writes_explanation) for blocks of published questions."""
+    mine = writers["files"].get(key)
+    if force or mine is None:                  # a file that was never ingested is the newest writer
+        return []
+    errors = []
+    for where, qid, ws, wx in blocks:
+        for kind, writes in zip(WRITER_KINDS, (ws, wx)):
+            other = writers[kind].get(qid)
+            if writes and other and other != key and writers["files"].get(other, 0) > mine:
+                errors.append(f"{where}: {qid} {'stem/options' if kind == 'stem' else 'explanation'} superseded by "
+                              f"{other}; edit that file or pass --force (re-ingesting this block would revert it)")
+                break
+    return errors
+
+
+def record_writes(key, written, writers):
+    """After an ingest: bump the file's sequence number and make it the writer of what it rewrote.
+    `written` is a list of (qid, writes_stem, writes_explanation, existed_before)."""
+    writers["files"][key] = max(writers["files"].values(), default=0) + 1
+    for qid, ws, wx, existed in written:
+        if not existed:                       # a new question: its creator is implied, no entry needed
+            continue
+        for kind, writes in zip(WRITER_KINDS, (ws, wx)):
+            if writes:
+                writers[kind][qid] = key
 
 
 SPECS = read_json(DATA / "exam-specs.json")
@@ -574,6 +647,111 @@ def qtext(stem, correct_texts):
     return stem + " " + " ".join(correct_texts)
 
 
+# ---------------------------------------------------------------- wording lint (warnings)
+CUES = ROOT / "tools/qgen/cues"
+RENAMES_PATH = CUES / "renames-2026-11.json"           # "_check": old names per exam guide (from "_wording")
+CLOSED_PATH = CUES / "closed-keys-2026-12.json"        # "_check": closed/sunset services; rows: reviewed questions
+_cues = {}
+
+
+def cue(path):
+    if path not in _cues:
+        _cues[path] = read_json(path, {})
+    return _cues[path]
+
+
+def retired(exam):
+    import datetime
+    return SPECS[exam].get("lastDay", "9999-12-31") < datetime.date.today().isoformat()
+
+
+def guide_exam(exam_codes):
+    """Whose exam guide decides the service names of a question: its first exam; an exam without a live guide
+    ('follows') hands over to its successor, and a retired exam to the first live exam the question is shared with."""
+    first = exam_codes[0]
+    follows = cue(RENAMES_PATH).get("_check", {}).get("follows", {})
+    if first in follows:
+        return follows[first]
+    live = [e for e in exam_codes if e in SPECS and not retired(e)]
+    return live[0] if retired(first) and live else first
+
+
+def old_name_warnings(where, exam_codes, texts):
+    """Old service names the guide exam no longer uses (renames-2026-11.json "_check"). texts: [(label, text)]."""
+    g = guide_exam(exam_codes)
+    out = []
+    for r in cue(RENAMES_PATH).get("_check", {}).get("rules", []):
+        if r["vendor"] != SPECS[g].get("vendor") or g in r["guides"]:
+            continue
+        for label, t in texts:
+            m = re.search(r["old"], t)
+            if m:
+                out.append(f"{where}: {label} says {m.group(0)!r}, a name the {g} guide no longer uses ({r['name']}): "
+                           f"write {r['use']}")
+    return out
+
+
+def closed_key_warnings(where, qid, exam_codes, stem, correct_texts):
+    """A correct option that names a closed/sunset service (closed-keys-2026-12.json "_check") needs a stem in which the
+    customer already uses it, or an audit row (verdict ok / note-added / borderline) for the question."""
+    data = cue(CLOSED_PATH)
+    rule = data.get("_check", {})
+    if not rule or SPECS[exam_codes[0]].get("vendor") != "aws":
+        return []
+    if qid and data.get(qid, {}).get("verdict") in rule["reviewed"]:
+        return []
+    if re.search(rule["existing"], stem):
+        return []
+    out = []
+    for svc in rule["services"]:
+        for t in correct_texts:
+            m = re.search(svc["re"], t)
+            if m:
+                out.append(f"{where}: correct option names {svc['service']} ({svc['status']}) but the stem does not say the "
+                           f"customer already uses it: key a current service, or write an existing user (and a note)")
+                break
+    return out
+
+
+def block_exam_codes(i, qid):
+    """Exams a batch block lands in: its own, its +EXAM tags, and the sharing rules that take questions from its exam."""
+    codes = [i["exam"]] + sorted(i["shared"])
+    for dst, r in share_rules().items():
+        if r["from"] == i["exam"] and dst not in codes and qid not in set(r.get("exclude", [])) \
+                and ("tasks" not in r or (qid and qid in r["tasks"])):
+            codes.append(dst)
+    return codes
+
+
+def wording_findings(items, state=None):
+    """Warnings for the stems and options of new/rewritten question blocks."""
+    out = []
+    for i in items:
+        qid = i["pin"] or (state or {}).get(i["hash"])
+        texts = [("stem", i["stem"])] + [(f"option {k}", t) for k, t in i["choices"].items()]
+        out += old_name_warnings(i["where"], block_exam_codes(i, qid), texts)
+    return out
+
+
+def closed_key_findings(items, state=None):
+    out = []
+    for i in items:
+        qid = i["pin"] or (state or {}).get(i["hash"])
+        out += closed_key_warnings(i["where"], qid, block_exam_codes(i, qid), i["stem"], [i["choices"][k] for k in i["keys"]])
+    return out
+
+
+def lint_published():
+    """Both wording checks over every published question (qgen.py lint); returns the warnings."""
+    out = []
+    for qid, q in sorted(published().items()):
+        texts = [("stem", q["stem"])] + [(f"option {c['key']}", c["text"]) for c in q["choices"]]
+        out += old_name_warnings(qid, q["examCodes"], texts)
+        out += closed_key_warnings(qid, qid, q["examCodes"], q["stem"],
+                                   [c["text"] for c in q["choices"] if c["key"] in q["correctKeys"]])
+    return out
+
+
 # ---------------------------------------------------------------- check / ingest
 def sibling_items(path, state):
     """New-question blocks of the other batch files in the same folder that are not ingested yet (for --siblings):
@@ -709,7 +887,19 @@ def batch_summary(path, explains, items, errors, warns):
     return f"{path}: {len(items)} questions ({rich} detailed), {multi} multi-answer, {len(errors)} errors, {len(warns)} warnings"
 
 
-def check(path, write=False, siblings=False):
+def ledger_blocks(explains, items, state):
+    """(where, qid, writes_stem, writes_explanation) of every block that targets a published question."""
+    pub = published()
+    out = []
+    for b in explains + items:
+        qid = b["id"] if b.get("explain_only") else (b["pin"] or state.get(b["hash"]))
+        prev = pub.get(qid) if qid else None
+        if prev:
+            out.append((b["where"], qid) + block_writes(b, prev))
+    return out
+
+
+def check(path, write=False, siblings=False, force=False):
     blocks = parse(path)
     errors, warns = [], []
     built = [b for b in (build(b, errors) for b in blocks) if b]
@@ -718,6 +908,9 @@ def check(path, write=False, siblings=False):
     errors += batch_shape_errors(blocks, explains, items)
     state = load_state()
     errors += batch_state_errors(items, state)
+    writers, key = load_writers(), batch_key(path)
+    errors += superseded_errors(key, ledger_blocks(explains, items, state), writers, force)
+    warns += wording_findings(items, state) + closed_key_findings(items, state)
     ex_list, ex_texts = comparison_pool(path, items, state, siblings)
     dup_errors, dup_warns = near_duplicate_findings(items, ex_list, ex_texts)
     bias_errors, bias_warns, info = length_bias_findings(items)
@@ -733,9 +926,11 @@ def check(path, write=False, siblings=False):
     if errors or not write:
         return not errors
     if explains:
-        ingest_explanations(explains)
+        written = ingest_explanations(explains)
     else:
-        ingest(items, state)
+        written = ingest(items, state)
+    record_writes(key, written, writers)
+    save_writers(writers)
     return True
 
 
@@ -788,6 +983,7 @@ def ingest_explanations(explains):
         save_exam(e, files[e])
     print(f"ingested: {len(done)} explanations rewritten, {len(tagged)} service tags replaced")
     refresh_site_index()
+    return [(x["id"], False, True, True) for x in explains if not x.get("services_only") and x["id"] in done]
 
 
 def first_free_number(all_ids, state):
@@ -852,6 +1048,7 @@ def ingest(items, state):
     pos = {e: collections.Counter(k for q in files[e] for k in q["correctKeys"]) for e in EXAMS}
     added = updated = 0
     existing = {q["id"]: q for e in EXAMS for q in files[e]}
+    written = []
     for i in items:
         if i["pin"]:
             state[i["hash"]] = i["pin"]           # I: Qxxxxxx keeps the id when a stem is rewritten
@@ -877,6 +1074,7 @@ def ingest(items, state):
         if shared:
             dmap[qid] = shared
         state[i["hash"]] = qid
+        written.append((qid, True, not keep_rich, prev is not None))
         added += is_new
         updated += not is_new
     save_all_exams(files)
@@ -884,6 +1082,7 @@ def ingest(items, state):
     save_state(state)
     print(f"ingested: {added} new, {updated} updated")
     refresh_site_index()
+    return written
 
 
 def add_to_target(dst, src, files, exclude, tasks, dmap, tmap):
@@ -970,12 +1169,17 @@ if __name__ == "__main__":
     elif cmd == "share":
         for e in sys.argv[2:]:
             share(e)
+    elif cmd == "lint":                      # old service names and closed-service keys across the published bank
+        found = lint_published()
+        print("\n".join(found) + ("\n" if found else "") + f"lint: {len(found)} warnings")
     elif cmd == "stamp":                     # (re)write examDomain / examTask in every exam file
         refresh_site_index()
     elif cmd in ("check", "ingest"):
         # check --siblings also compares against the not-yet-ingested batch files next to it (parallel writers)
+        # --force lets an older batch file overwrite a question that a later file rewrote (see superseded_errors)
         sib = cmd == "check" and "--siblings" in sys.argv
-        ok = all(check(p, write=(cmd == "ingest"), siblings=sib) for p in sys.argv[2:] if not p.startswith("--"))
+        force = "--force" in sys.argv
+        ok = all(check(p, write=(cmd == "ingest"), siblings=sib, force=force) for p in sys.argv[2:] if not p.startswith("--"))
         sys.exit(0 if ok else 1)
     else:
         report()

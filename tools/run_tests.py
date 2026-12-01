@@ -26,6 +26,7 @@ SUITES = [
     ["python3", "tools/support_test.py"],
     ["python3", "tools/site_test.py"],
     ["python3", "tools/repo_hygiene_test.py"],
+    ["python3", "tools/qgen_guard_test.py"],
     ["python3", "tools/diagrams/scroll_ui_test.py"],
     ["python3", "tools/diagrams/check.py"],
     ["python3", "tools/diagrams/site_test.py"],

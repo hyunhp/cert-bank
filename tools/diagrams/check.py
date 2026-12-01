@@ -2,7 +2,7 @@
 
     python3 tools/diagrams/check.py [--shots DIR] [--only Q000457,Q001025]
 
-1. Consistency: every service icon in a diagram must be named in the question's stem, correct
+1. Consistency: the stored keyHash still matches the question's correct option text(s) (dsl.py); every service icon in a diagram must be named in the question's stem, correct
    option(s), explanation or services field. Nodes marked "implied" are listed for manual review.
    Every icon must be in its vendor sprite (assets/<aws|azure|gcp|generic>-icons.svg), the spec's
    "sprite" field must match its icons, and group types must exist in GROUP_STYLE (js/diagram.js).
@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from testkit import serve
 sys.path.insert(0, str(ROOT / "tools" / "diagrams"))
 from build_assets import SPRITES, sprite_of
+from dsl import key_hash
 
 # icon -> words that must appear in the question text. None = generic icon, no check.
 ICON_TERMS = {
@@ -189,7 +190,12 @@ def consistency(ids):
         for n in spec.get("nodes", []):
             if n["icon"] not in symbols[sprite_of(n["icon"])]:
                 errors.append(f"{qid}: icon {n['icon']} missing from {SPRITES[sprite_of(n['icon'])][0].name} (run build_assets.py)")
-        correct = " ".join(c["text"] for c in q["choices"] if c["key"] in q["correctKeys"])
+        keyed = [c["text"] for c in q["choices"] if c["key"] in q["correctKeys"]]
+        if spec.get("keyHash") != key_hash(keyed):
+            errors.append(f"{qid}: " + ("no keyHash (recompile with tools/diagrams/dsl.py)" if "keyHash" not in spec else
+                          "the correct option text changed since this diagram was drawn: redraw it or re-confirm that it "
+                          f"still fits, then recompile (python3 tools/diagrams/dsl.py --confirm {qid})"))
+        correct = " ".join(keyed)
         text = " ".join([q["stem"], correct, q["explanation"], " ".join(q.get("services", []))]).lower()
         for n in spec.get("nodes", []):
             if n.get("implied"):
