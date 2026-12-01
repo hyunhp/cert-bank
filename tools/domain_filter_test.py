@@ -107,7 +107,8 @@ with sync_playwright() as p:
     with pg.expect_download() as dl:
         pg.click("#bmExport")
     exported = json.load(open(dl.value.path(), encoding="utf-8"))
-    check("backup file has bookmarks only", set(exported) == {"app", "version", "exported", "bookmarks"}, list(exported))
+    check("backup file holds bookmarks and mock history, not the per-section stats",
+          set(exported) == {"app", "version", "exported", "bookmarks", "mockHistory", "mockResults"}, list(exported))
     pg.goto(BASE + f"?x=6#exam={EXAM}"); pg.wait_for_selector("#domainRow [data-resetstats]")
     pg.once("dialog", lambda d: d.accept())
     pg.click("#domainRow [data-resetstats]"); pg.wait_for_timeout(300)
