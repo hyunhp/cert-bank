@@ -22,6 +22,7 @@ They are rendered in the browser by `js/diagram.js` from small grid specs in `di
 ```json
 {
   "id": "Q001025",
+  "keyHash": "written by dsl.py: hash of the correct option text(s) the diagram was drawn for",
   "sprite": "azure | [\"gcp\", \"generic\"]  (optional, written by dsl.py; omitted = aws)",
   "title": "Caption shown under the diagram (one or two sentences).",
   "cols": 2, "width": 440, "padRight": 0,
@@ -75,6 +76,9 @@ They are rendered in the browser by `js/diagram.js` from small grid specs in `di
   AWS icons are for AWS architecture diagrams; only the neutral "general resource" glyphs are reused as generics.
 
 ## What `check.py` verifies
+- The spec's `keyHash` (written by `dsl.py`: hash of the question's correct option text(s) when it was drawn) still
+  matches the question. When an answer changes, redraw the diagram or confirm it still fits, then
+  `python3 tools/diagrams/dsl.py --confirm <QID>` (a plain recompile keeps the old hash unless the drawing changed).
 - Every service icon is named in the question (stem, correct option, explanation, services) or has an `implied` reason.
   Terms: `ICON_TERMS` (AWS), `VENDOR_TERMS` (Azure/GCP overrides), otherwise built from the file name
   (`az-azure-cosmos-db` -> "cosmos db"; plural and generic words like "profiles"/"services" dropped). `gen-*` icons are not checked.
