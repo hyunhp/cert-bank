@@ -22,7 +22,7 @@ vendor. Retired exams: once `lastDay` in `exam-specs.json` has passed, index.htm
 Keep the `aws_qbank_*` localStorage keys: renaming them would wipe every user's bookmarks and history.
 Palantir exams publish a percent pass mark (`passingPct`) and no domain weights (`weightsAssumed`, equal weights).
 **Before any `PLTR-*` work read `tools/qgen/PALANTIR.md`** (official facts and writing rules).
-**Before any `AZ-*` or `AI-*` (Microsoft Azure) work read `tools/qgen/AZURE.md`** (for AI-901/AI-103 also
+**Before any `AZ-*`, `AI-*` or `SC-*` (Microsoft) work read `tools/qgen/AZURE.md`** (for AI-901/AI-103 also
 `tools/qgen/AZURE-status.md`); facts are checked on learn.microsoft.com only.
 **Before any `GCP-*` (Google Cloud) work read `tools/qgen/GCP.md`**; facts are checked on docs.cloud.google.com and the
 exam guide only (GCP-PAA also allows the official ADK/A2A/MCP/Antigravity hosts listed in GCP.md, owner 2026-12-02).
