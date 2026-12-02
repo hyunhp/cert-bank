@@ -5,14 +5,14 @@
 - English by default, even in Korean browsers; ?lang=ko or the toggle (remembered) switches to Korean.
   Methods with a link come first (Korean: KakaoPay before Ko-fi; English: Ko-fi before KakaoPay).
 - The header link, the bottom card and the mock exam results point to support.html.
-    python3 tools/support_test.py
+    python3 tools/tests/support_test.py
 """
 import datetime, os, pathlib, re, sys
 from playwright.sync_api import sync_playwright
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from testkit import serve, Checker
 
-ROOT = str(pathlib.Path(__file__).resolve().parents[1])
+ROOT = str(pathlib.Path(__file__).resolve().parents[2])
 srv, BASE = serve(ROOT)
 C = Checker(); check = C.check
 

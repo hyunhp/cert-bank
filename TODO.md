@@ -1,7 +1,7 @@
 # TODO
 
 ## Now (warm start — keep this section current; update it with every merge)
-State 2026-12-01 (main after PR 212). History of every past Now entry: `TODO-LOG.md`.
+State 2026-12-01 (main after PR 212). History of every past Now entry: `docs/TODO-LOG.md`.
 - Bank: 44 exams (SAP-C02, DVA-C02 in Archive), ~15,350 unique questions, every exam at or above its pool target; 915 explanation diagrams (AWS, Azure, Google Cloud, Databricks, HashiCorp).
 - Tests: `python3 tools/run_tests.py` (~80 s); CI `.github/workflows/tests.yml` on PRs, main and daily. Branch protection (require "tests") must be set by the owner in GitHub settings (API refused from sessions).
 - Guards: qgen refuses a batch block superseded by a later file (`tools/qgen/writers.json`; `--force`); `qgen check`/`lint` warn on old service names and keyed closed features (`_check` in `cues/renames-2026-11.json`, `cues/closed-keys-2026-12.json`); diagrams carry `keyHash` (check.py fails when the key text changes; `dsl.py --confirm QID`).
@@ -11,7 +11,7 @@ State 2026-12-01 (main after PR 212). History of every past Now entry: `TODO-LOG
 - Mock results persist (owner 12-01): last 10 finished attempts in `aws_qbank_mock_results_v1` (ids, order, answers, times); results link `#mock=EXAM&result=<at>` reopens them after a reload; history rows have View; backup file (not link) carries mockHistory + mockResults.
 - Search engines: Google (`googledeb81d9ca504c200.html`) and Naver (`naver99fc6c3bc78504e00315fe8735110033.html`) verification files at the root: keep them. Branch protection: ruleset requires the `tests` check (owner 2026-12-01).
 - Owner to do: replace reserved Tistory posts with the publisher's Drive copies.
-- Last audits: random 200-question audit (error ~1.5%), Lambda 30-minute timeout sweep, Spark re-check, closed-feature and rename sweeps (details in TODO-LOG.md and `tools/qgen/cues/`).
+- Last audits: random 200-question audit (error ~1.5%), Lambda 30-minute timeout sweep, Spark re-check, closed-feature and rename sweeps (details in docs/TODO-LOG.md and `tools/qgen/cues/`).
 - Live latency (2026-12-01): cold first question p95 1.1 s, 4G + 4x CPU p95 ~1.8-2.3 s; first load starts data in <head> and renders 30 cards first.
 
 ## AWS exam versions (checked 2026-10-27)
@@ -54,7 +54,7 @@ Notices live in `data/exam-specs.json` ("update"), shown above the section filte
   AIP-C01, SCS-C03 (only three language versions end 2026-12-31).
 
 
-- `support.html` live with KakaoPay (domestic; QR on computers, app link on phones, `tools/support_test.py`), merged in PR #9/#11; repo Sponsor button via `.github/FUNDING.yml` -> support.html. Ko-fi (international, PayPal payout) live 2026-10-27: https://ko-fi.com/hyunhopark.
+- `support.html` live with KakaoPay (domestic; QR on computers, app link on phones, `tools/tests/support_test.py`), merged in PR #9/#11; repo Sponsor button via `.github/FUNDING.yml` -> support.html. Ko-fi (international, PayPal payout) live 2026-10-27: https://ko-fi.com/hyunhopark.
 - Toss ID (toss.me) closed 2024-08-01; KakaoBank has no receive link; Naver Pay dropped (owner, 2026-10-22).
 - No ads (owner decision 2026-10-22: AdSense considered and dropped; the support page and README promise "no ads").
 
@@ -364,7 +364,7 @@ idle prefetch of `data/explanations/<EXAM>.json` (up to 331 KB gzip) finishes wa
 pass ~700: render the first ~50 cards then the rest on idle, or split explanation files per domain.
 
 ## Tooling notes
-- Test helpers (2026-11-08): `tools/testkit.py` has `serve(root)` (port-0 static server) and `Checker`; all browser tests use it, the two fixed-port tests moved to port 0. New tests: `import testkit` (diagrams/*.py add `tools/` to `sys.path`). Not done on purpose: sharing `esc` needs a shared script (cache-bust risk). Exam lists merged 2026-12-01 (branch exam-lists). Done 2026-11-08: `lsGet/lsSet/lsDel` + `fetchData` inside index.html/mock.js/study.js (PR 115); `qgen.py` `check`/`ingest`/`build`/`share` split into helpers plus `read_json`/`write_json` (outputs of check/report/plan diffed identical; file is longer, 781 -> ~920 lines).
+- Test helpers (2026-11-08): `tools/tests/testkit.py` has `serve(root)` (port-0 static server) and `Checker`; all browser tests use it, the two fixed-port tests moved to port 0. New tests: `import testkit` (diagrams/*.py add `tools/` to `sys.path`). Not done on purpose: sharing `esc` needs a shared script (cache-bust risk). Exam lists merged 2026-12-01 (branch exam-lists). Done 2026-11-08: `lsGet/lsSet/lsDel` + `fetchData` inside index.html/mock.js/study.js (PR 115); `qgen.py` `check`/`ingest`/`build`/`share` split into helpers plus `read_json`/`write_json` (outputs of check/report/plan diffed identical; file is longer, 781 -> ~920 lines).
 - Tech-debt pass (2026-10-30): tests matched only AWS exam file names (`[A-Z]{3}-C\d{2}`), so 7 Palantir/Azure exams
   were never loaded by mock_e2e/loading_perf/diagram tests; now any exam code. New drift checks: index.html EXAMS and
   EXAM_LEVEL must match exam-specs.json (vendor_tabs_test), js/study.js STUDY_EXAMS must list every guide (study_test).

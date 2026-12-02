@@ -1,8 +1,8 @@
-"""Change log guard: python3 tools/changes_test.py
+"""Change log guard: python3 tools/tests/changes_test.py
 - diff_questions / diff_specs report the right change kinds (and ignore a re-ordered answer list);
 - every data/changes/<PR>.json is well formed."""
 import json, pathlib, re, sys
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 from testkit import Checker
 sys.path.insert(0, str(ROOT / "tools" / "qgen"))

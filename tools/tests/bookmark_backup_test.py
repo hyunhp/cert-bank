@@ -3,7 +3,7 @@ from playwright.sync_api import sync_playwright
 import pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from testkit import serve
-ROOT = str(pathlib.Path(__file__).resolve().parents[1])
+ROOT = str(pathlib.Path(__file__).resolve().parents[2])
 srv, BASE = serve(ROOT)
 ok=0; fail=0
 def check(name,cond,info=""):

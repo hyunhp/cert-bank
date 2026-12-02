@@ -105,7 +105,21 @@ Amazon Web Services, Palantir Technologies, Microsoft, Google, Databricks, Hashi
 
 정적 사이트입니다(GitHub Pages, 빌드 단계 없음). 작업 메모·데이터 형식·규칙·테스트 명령은
 [CLAUDE.md](CLAUDE.md), 남은 작업은 [TODO.md](TODO.md), 학습 가이드와 용어집 규칙은
-[tools/study/README.md](tools/study/README.md)에 있습니다. 저장소 이름은 2026-10-14에 `aws_qbank`에서 바뀌었고,
+[tools/study/README.md](tools/study/README.md)에 있습니다. 폴더 구성:
+
+| 경로 | 내용 |
+|---|---|
+| `index.html`, `study.html`, `support.html`, `js/`, `assets/` | 사이트(직접 쓴 페이지와 스크립트) |
+| `exams/`, `guides/`, `ko/`, `about.html`, `privacy.html`, `contact.html`, `sitemap.xml` | 생성되는 정적 페이지(`tools/site/build.py`) |
+| `data/` | 문항, 해설, 학습 계획, 시험 정보, 블로그용 변경 기록 |
+| `diagrams/` | 해설 그림 스펙(원본은 `tools/diagrams/src/`) |
+| `content/` | 직접 쓴 가이드 원문과 도메인 소개 |
+| `tools/qgen/` | 문항 파이프라인(`qgen.py`), 배치, 벤더 메모, 점검 목록 |
+| `tools/site/`, `tools/diagrams/`, `tools/study/` | 페이지·그림·학습 계획 도구 |
+| `tools/tests/` | 테스트(전체 실행: `python3 tools/run_tests.py`) |
+| `docs/` | 작업 기록(`TODO-LOG.md`) |
+
+저장소 이름은 2026-10-14에 `aws_qbank`에서 바뀌었고,
 예전 주소는 자동으로 이동되지 않습니다.
 
 ---

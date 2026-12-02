@@ -5,14 +5,14 @@
 - A "Resume" button next to Mock Exam appears when the question that was in view is off screen and jumps to it.
 - Switching to another exam and back shows the earlier answers again (cards used to come back blank and locked).
 - Reset clears the saved state of that list.
-    python3 tools/resume_test.py
+    python3 tools/tests/resume_test.py
 """
 import pathlib, sys
 from playwright.sync_api import sync_playwright
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from testkit import serve, Checker
 
-ROOT = str(pathlib.Path(__file__).resolve().parents[1])
+ROOT = str(pathlib.Path(__file__).resolve().parents[2])
 srv, BASE = serve(ROOT)
 C = Checker(); check = C.check
 

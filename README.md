@@ -107,7 +107,21 @@ Reporting a wrong answer as a GitHub issue helps just as much.
 
 The site is static (GitHub Pages, no build step). Working notes, data formats, rules and test commands are in
 [CLAUDE.md](CLAUDE.md); open work is in [TODO.md](TODO.md); the study guide and glossary rules are in
-[tools/study/README.md](tools/study/README.md). The repository was renamed from `aws_qbank` on 2026-10-14; the old
+[tools/study/README.md](tools/study/README.md). Folder map:
+
+| Path | What |
+|---|---|
+| `index.html`, `study.html`, `support.html`, `js/`, `assets/` | the site (hand-written pages and scripts) |
+| `exams/`, `guides/`, `ko/`, `about.html`, `privacy.html`, `contact.html`, `sitemap.xml` | generated static pages (`tools/site/build.py`) |
+| `data/` | questions, explanations, study plans, exam specs, change log for the blog |
+| `diagrams/` | explanation diagram specs (sources in `tools/diagrams/src/`) |
+| `content/` | hand-written guide sources and domain briefs |
+| `tools/qgen/` | question pipeline (`qgen.py`), batches, vendor notes, cue lists |
+| `tools/site/`, `tools/diagrams/`, `tools/study/` | page, diagram and study-plan tooling |
+| `tools/tests/` | test suites (run all with `python3 tools/run_tests.py`) |
+| `docs/` | history (`TODO-LOG.md`) |
+
+The repository was renamed from `aws_qbank` on 2026-10-14; the old
 address does not redirect.
 
 ---

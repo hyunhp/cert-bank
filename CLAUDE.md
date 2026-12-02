@@ -9,7 +9,7 @@ exam's `domainCode`/`taskId`; the other exams' domain and task come from `data/e
 So `data/SAP-C03.json` has questions whose raw `domainCode: D2` means SAP-C02 "Design for New Solutions", not SAP-C03 "Security".
 qgen therefore stamps `examDomain` and `examTask` (this exam's own values) into every question of every exam file
 (`python3 tools/qgen/qgen.py stamp`; ingest/share run it). Anything that reads the raw files (reports, exports, article
-generators) must group by `examDomain`/`examTask`, never by `domainCode`/`taskId`. `tools/data_scope_test.py` guards it.
+generators) must group by `examDomain`/`examTask`, never by `domainCode`/`taskId`. `tools/tests/data_scope_test.py` guards it.
 Section filter chips (domain/task, `#exam=X&d=D4&t=T4.1`), per-domain accuracy (localStorage only, not in the bookmark
 backup) and the mock exam "one section only" option read `data/exam-specs.json`, `exam-domains.json` and
 `exam-tasks.json` (English task names; keep it in step with `tools/qgen/tasks.json`).
@@ -32,14 +32,14 @@ exam guide only.
 Markdown notes (TODO.md, handoffs, PR bodies, reports) are written as compressed key summaries: follow `.claude/skills/md-summary/SKILL.md`.
 Open work items are in `TODO.md` — read it at the start of a session, starting with its **Now** section (warm
 start: what is in progress, on which branch, what comes next; keep it to ~10 short bullets of current state). Update
-that section in every PR you merge; move superseded detail to `TODO-LOG.md` (history, newest first).
+that section in every PR you merge; move superseded detail to `docs/TODO-LOG.md` (history, newest first).
 Study guide: `study.html` + `js/study.js` read `data/study/<EXAM>.json` (day-by-day plans, edited directly,
 not through qgen) and mark terms from `data/glossary.json` with tap/hover popovers (EN + KO). See
 `tools/study/README.md` for the glossary rules and the planned (unbuilt) backend design.
 Static site pages (crawlable, no JS): `exams/` (list + one hub per exam), `about.html`, `privacy.html`, `sitemap.xml`,
 `assets/site.css`, all written by `python3 tools/site/build.py` from the data, `content/domain-briefs.json` (hand-written
 per exam|domain) and exam-specs.json. Never hand-edit the output (also the `<exam-list>` blocks and CSS `?v=` stamps); qgen `stamp` (ingest/share) and `changes.py`
-rerun it, and `tools/site_test.py` fails when a page is stale. Indexable = sitemap pages only; tool screens (study.html)
+rerun it, and `tools/tests/site_test.py` fails when a page is stale. Indexable = sitemap pages only; tool screens (study.html)
 carry `noindex`. Hosting stays GitHub Pages, no ads (owner 2026-11-13).
 Guides: `content/guides/{en,ko}/<slug>.html` is the ONLY source of all 54 guides (owner 2026-11-13; blogger-publisher's
 copy is frozen; EN from f3881bc, KO from 5406067), published in `content/guides/PUBLISHED.txt` order (~3 per PR, each

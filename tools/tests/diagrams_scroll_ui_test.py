@@ -1,7 +1,7 @@
 import sys
 from playwright.sync_api import sync_playwright
 import pathlib, tempfile
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from testkit import serve, Checker
 ROOT=str(pathlib.Path(__file__).resolve().parents[2])
 srv, BASE = serve(ROOT)

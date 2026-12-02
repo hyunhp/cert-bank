@@ -5,14 +5,14 @@
 - Filter state lives in the URL hash (#exam=X&d=D4&t=T4.1); a stale domain in a link falls back to all.
 - Counted answers are recorded per domain in localStorage; a domain below 70% after 5 answers is flagged.
 - The stats never leave the browser: the bookmark backup contains bookmarks only.
-    python3 tools/domain_filter_test.py
+    python3 tools/tests/domain_filter_test.py
 """
 import collections, json, pathlib, re, sys
 from playwright.sync_api import sync_playwright
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from testkit import serve, Checker
 
-ROOT = str(pathlib.Path(__file__).resolve().parents[1])
+ROOT = str(pathlib.Path(__file__).resolve().parents[2])
 srv, BASE = serve(ROOT)
 def jload(*p): return json.load(open(pathlib.Path(ROOT, *p), encoding="utf-8"))
 C = Checker(); check = C.check

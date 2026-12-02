@@ -1,4 +1,4 @@
-"""qgen guards: python3 tools/qgen_guard_test.py
+"""qgen guards: python3 tools/tests/qgen_guard_test.py
 - writers ledger (tools/qgen/writers.json): an older batch file cannot revert a question a later file rewrote
   (stem/options or explanation) unless --force; the latest writer can always re-ingest; ingest records itself;
 - wording lint: old service names per exam guide and closed/sunset services in correct options are warnings, and the
@@ -6,7 +6,7 @@
 - diagrams: every diagrams/<id>.json stores the hash of its question's current correct option text(s), and dsl.py
   keeps a stale hash until the drawing changes or the id is confirmed."""
 import json, pathlib, shutil, sys, tempfile, io, contextlib
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 from testkit import Checker
 sys.path.insert(0, str(ROOT / "tools" / "qgen"))

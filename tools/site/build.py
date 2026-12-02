@@ -16,7 +16,7 @@ Also writes the <exam-list> block (EXAM_LIST, LAST_DAY, VENDORS) in index.html a
 every page (support.html included).
 
 Output is deterministic (no build date), so `python3 tools/site/build.py --check` can fail a test when a page is stale.
-Run `python3 tools/site/build.py` after any data change; tools/site_test.py checks it.
+Run `python3 tools/site/build.py` after any data change; tools/tests/site_test.py checks it.
 """
 import hashlib, html, json, os, re, sys
 from datetime import date
