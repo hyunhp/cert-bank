@@ -60,6 +60,56 @@ of April 16, 2026") and https://learn.microsoft.com/en-us/credentials/certificat
 | Item types | "You may have interactive components"; this bank only has multiple choice |
 | Preview features | Same note as AI-901: mostly GA, commonly used preview features possible. Key answers stay on GA features |
 
+### AI-200 Developing AI Cloud Solutions on Azure (added 2026-12-02)
+Sources: https://learn.microsoft.com/en-us/credentials/certifications/resources/study-guides/ai-200 (page updated
+2026-11-30, metadata ms.date 2026-04-15, footer "Last updated on 2026-10-30"; the guide has NO "Skills measured as of"
+heading and no change table, so this bank records "skills as of 2026-04-15 (ms.date; no dated heading)", owner
+2026-12-02) and https://learn.microsoft.com/en-us/credentials/certifications/azure-ai-cloud-developer-associate/
+(Microsoft Certified: Azure AI Cloud Developer Associate, "Last Updated 10/07/2026"). All checked 2026-12-02.
+
+| Item | Value |
+|---|---|
+| Length | 120 minutes ("You will have 120 minutes to complete this assessment") |
+| Questions | Not published. This bank assumes 50 (mock length only) |
+| Pass mark | Scaled score 700 or greater |
+| Domains | D1 Develop containerized solutions on Azure 20-25%, D2 Develop AI solutions by using Azure data management services 25-30%, D3 Connect to and consume Azure services 20-25%, D4 Secure, monitor, and troubleshoot Azure solutions 20-25%; `exam-specs.json` stores the midpoints (22.5 / 27.5 / 22.5 / 22.5, sum 95, unnormalized like AZ-104). D4 name = the skills-outline heading; "Skills at a glance" and the certification page say "Secure, monitor, troubleshoot Azure solutions" |
+| Item types | "You may have interactive components"; this bank only has multiple choice |
+| Preview features | Same note as AI-901: mostly GA, commonly used preview features possible. Key answers stay on GA features |
+| Languages | English, Arabic (Saudi Arabia), Chinese (Simplified), Chinese (Traditional), French, German, Indonesian (Indonesia), Italian, Japanese, Korean, Portuguese (Brazil), Russian, Spanish |
+| Audience | Back-end AI developer: Azure and third-party SDKs, data services, messaging and eventing, vector databases, **Python**, containers, monitoring |
+| Predecessor | AZ-204 Developing Solutions for Microsoft Azure: exam retired 2026-07-31 (its Learn study guide). The AI-200 guide's "Get trained" link still points to the az-204 exam page. AZ-204 is not in this bank, so nothing is shared |
+
+AI-200 status facts (checked on Learn 2026-12-02; re-check a fact older than a few months before keying it):
+- GA (no preview label found), fine to key: Cosmos DB for NoSQL vector search (vector policy, `flat` / `quantizedFlat` /
+  `diskANN` index types, `VectorDistance`), change feed latest-version mode, pgvector (HNSW, IVFFlat) and the DiskANN index
+  (`pg_diskann`) on Azure Database for PostgreSQL, Azure Managed Redis vector search (RediSearch module), Event Grid
+  namespaces, App Configuration, App Service sidecars, Functions Flex Consumption plan (code package deployment),
+  Application Insights OpenTelemetry enablement.
+- Preview, NEVER a key (distractor or an explanation note "(preview)" only): Cosmos DB change feed "all versions and
+  deletes" mode; Cosmos DB full-text search multi-language support; DiskANN product quantization on PostgreSQL
+  (`pg_diskann` v0.6+); `azure_ai` extension AI functions (in-database calls to Foundry / Azure OpenAI models); Flex
+  Consumption container image deployment; Flex Consumption zero-downtime rolling updates for code packages;
+  `az acr pack build` (Cloud Native Buildpacks); Redis 8.2 on Azure Managed Redis; Bicep samples on the Container Apps scale page use a `-preview` API
+  version (never quote that version).
+- Cosmos DB change feed: the change feed processor library is only in the .NET V3 and Java V4 SDKs; Python and Node.js use
+  the change feed **pull model** with manual checkpoints (Learn). A Python question never keys "the Python change feed
+  processor"; the guide's "change feed processor" skill in Python = pull model or the Functions Cosmos DB trigger.
+- OpenTelemetry (T4.2): Learn now says new .NET/Node.js/Python apps use the **Microsoft OpenTelemetry Distro**
+  (`pip install microsoft-opentelemetry`); apps already on the Azure Monitor OpenTelemetry Distro need no change; never
+  initialize both. Production sets `APPLICATIONINSIGHTS_CONNECTION_STRING` as an environment variable (connection string
+  in code = local dev/test only). Key the concept (distro + connection string), not a package or function name, unless the
+  question quotes the Learn page it is checking.
+- Retired / retiring / legacy, never a key for a new build: Azure Cache for Redis Basic/Standard/Premium (retire
+  2028-09-30) and Enterprise/Enterprise Flash (retire 2027-03-31, disabled from 2027-04-01) -> Azure Managed Redis (the
+  guide's name; the guide's doc list still says "Azure Cache for Redis"); Functions Consumption plan "(legacy)": Linux
+  Consumption retires 2028-09-30 (migrate to Flex Consumption), v3 runtime on Linux Consumption stopped after 2026-09-30;
+  Python Functions v1 model (`function.json`, `__init__.py`) -> v2 decorator model (`function_app.py`); Key Vault access
+  policies "(legacy)" -> Azure RBAC (default for new vaults from API version 2026-02-01); ACR Docker Content Trust (cannot
+  be enabled on new registries from 2026-05-31, removed 2028-03-31; Notary Project signing); Application Insights
+  instrumentation keys and the classic SDKs -> connection strings + OpenTelemetry Distro.
+- ACR Tasks: task runs are temporarily paused on Azure free credits (Learn); do not build a scenario on a free-credit
+  subscription running ACR Tasks.
+
 ### AZ-305 Designing Microsoft Azure Infrastructure Solutions (added 2026-10-30)
 Sources: https://learn.microsoft.com/en-us/credentials/certifications/resources/study-guides/az-305 ("Skills measured as
 of April 17, 2026"), https://learn.microsoft.com/en-us/credentials/certifications/azure-solutions-architect/ (Microsoft
@@ -152,6 +202,8 @@ SC-500 status facts (checked on Learn 2026-12-02; re-check a fact older than a f
   skill groups in order.
 - `AI-103` (Azure AI Apps and Agents Developer – Associate), vendor `azure`, level `associate`; tasks T1.1-T5.2 are
   the guide's 14 skill groups in order.
+- `AI-200` (Azure AI Cloud Developer – Associate), vendor `azure`, level `associate`; tasks T1.1-T4.2 are the guide's 9
+  skill groups in order (2, 3, 2, 2 per domain).
 - `AZ-305` (Azure Solutions Architect – Expert), vendor `azure`, level `expert`; tasks T1.1-T4.4 are the guide's 12 skill
   groups in order.
 - `SC-900` (Security, Compliance, and Identity Fundamentals), vendor `azure`, level `foundational`; tasks T1.1-T4.4 are
@@ -190,6 +242,15 @@ SC-500 status facts (checked on Learn 2026-12-02; re-check a fact older than a f
   agents, RAG with Azure AI Search, evaluation, tracing, guardrails, Content Understanding, Speech, Language,
   Translator). Short code (Python SDK, REST) and settings are fine when shown on Learn. Apply every naming and status fact in
   `tools/qgen/AZURE-status.md`; check GA vs preview for each keyed feature (Foundry changes fast).
+- AI-200 is a developer associate exam (the developer role the retired AZ-204 covered): build/configure/troubleshoot scenarios with short
+  **Python** snippets (SDK calls such as `CosmosClient` / `SecretClient` with `DefaultAzureCredential`, psycopg SQL, KQL,
+  Kubernetes YAML, `az` commands) when shown on Learn; never memorised SDK trivia (argument order, exact class names Learn
+  does not show). The AI angle is data plumbing for AI apps: embeddings storage, vector search, RAG retrieval with metadata
+  filters, semantic cache, async processing of AI jobs. Model, agent and Foundry work belongs to AI-103: Foundry or Azure
+  OpenAI appear only as the embedding / chat endpoint in context, never as the thing tested. Names: Azure Managed Redis
+  (not Azure Cache for Redis), Microsoft Entra ID, Microsoft Foundry, Azure Container Apps, Azure Kubernetes Service (AKS),
+  Azure Database for PostgreSQL flexible server. Apply the AI-200 status list above to every keyed feature; distractors
+  are real Azure services or real SDK / config options.
 - AZ-305 is a design exam: stems are short requirement scenarios ("A company needs ... Which solution should you
   recommend?") that test choosing between services and tiers and the trade-offs (cost, availability, RPO/RTO, security,
   operations). No CLI syntax or portal clicks. The real exam uses long case studies; keep stems short (stem-length gate)
