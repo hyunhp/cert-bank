@@ -1,0 +1,753 @@
+# AI-200 batch 02: D1 T1.2 Implement container-orchestrated solutions (30): Container Apps environments + workload profiles,
+# revisions (scope of changes, labels, blue-green, restart for secrets), Key Vault secret references, ingress (internal, target
+# port, gRPC transport), jobs vs apps (event job, execution override); KEDA scale rules (HTTP concurrency, Service Bus with managed
+# identity, custom scaler mapping, scale behavior, scale to zero without ingress, single revision mode for event rules); AKS
+# manifests (Service types, internal load balancer, probes, requests, rolling update, workload identity labels) and troubleshooting
+# (Container Apps system/console log streams, exec, kubectl describe/logs --previous, Pending, ImagePullBackOff, service endpoints,
+# inside-out connectivity).
+# Levels 14 applied / 14 advanced / 2 expert; 5 Select TWO. Facts checked on learn.microsoft.com 2026-12-02.
+# Preview (never keyed): Container Apps Flexible workload profile, deployment labels revision mode, --max-inactive-revisions,
+# managed identity availability per init/main phase (preview API). Retiring: AKS application routing add-on NGINX Ingress
+# (upstream Ingress NGINX maintenance ended March 2026; Microsoft patches through November 2026) - not used here.
+# Bicep samples on the scale page use a -preview API version: not quoted.
+# src: https://learn.microsoft.com/en-us/credentials/certifications/resources/study-guides/ai-200
+# src: https://learn.microsoft.com/en-us/azure/container-apps/environment
+# src: https://learn.microsoft.com/en-us/azure/container-apps/workload-profiles-overview
+# src: https://learn.microsoft.com/en-us/azure/container-apps/revisions
+# src: https://learn.microsoft.com/en-us/azure/container-apps/revisions-manage
+# src: https://learn.microsoft.com/en-us/azure/container-apps/traffic-splitting
+# src: https://learn.microsoft.com/en-us/azure/container-apps/blue-green-deployment
+# src: https://learn.microsoft.com/en-us/azure/container-apps/manage-secrets
+# src: https://learn.microsoft.com/en-us/azure/container-apps/environment-variables
+# src: https://learn.microsoft.com/en-us/azure/container-apps/ingress-overview
+# src: https://learn.microsoft.com/en-us/azure/container-apps/connect-apps
+# src: https://learn.microsoft.com/en-us/azure/container-apps/jobs
+# src: https://learn.microsoft.com/en-us/azure/container-apps/scale-app
+# src: https://learn.microsoft.com/en-us/azure/container-apps/managed-identity
+# src: https://learn.microsoft.com/en-us/azure/container-apps/health-probes
+# src: https://learn.microsoft.com/en-us/azure/container-apps/troubleshooting
+# src: https://learn.microsoft.com/en-us/azure/container-apps/log-streaming
+# src: https://learn.microsoft.com/en-us/azure/container-apps/logging
+# src: https://learn.microsoft.com/en-us/azure/container-apps/container-console
+# src: https://learn.microsoft.com/en-us/azure/aks/concepts-network-services
+# src: https://learn.microsoft.com/en-us/azure/aks/internal-lb
+# src: https://learn.microsoft.com/en-us/azure/aks/developer-best-practices-resource-management
+# src: https://learn.microsoft.com/en-us/azure/aks/best-practices-app-cluster-reliability
+# src: https://learn.microsoft.com/en-us/azure/aks/workload-identity-overview
+# src: https://learn.microsoft.com/en-us/azure/aks/learn/quick-kubernetes-deploy-cli
+# src: https://learn.microsoft.com/en-us/troubleshoot/azure/azure-kubernetes/create-upgrade-delete/pod-stuck-crashloopbackoff-mode
+# src: https://learn.microsoft.com/en-us/troubleshoot/azure/azure-kubernetes/availability-performance/troubleshoot-pod-scheduler-errors
+# src: https://learn.microsoft.com/en-us/troubleshoot/azure/azure-kubernetes/connectivity/cannot-pull-image-from-acr-to-aks-cluster
+# src: https://learn.microsoft.com/en-us/troubleshoot/azure/azure-kubernetes/connectivity/connection-issues-application-hosted-aks-cluster
+# src: https://learn.microsoft.com/en-us/azure/container-registry/container-registry-authentication
+
+@ AI-200 D1 T1.2 applied troubleshooting
+S: A RAG API in Azure Container Apps reads a partner API key from a Container Apps secret through an environment variable. A developer updates the secret's value, but every running replica keeps sending the old key. No other change was made. What should the developer do?
+A: Restart the active revision with `az containerapp revision restart`
+B: Switch the app to multiple revision mode so the new value applies
+C: Change the traffic weight to 100% for the latest revision again
+D: Wait for the next scale-out, because only new replicas read new values
+K: A
+G: ## Secrets are application-scoped
+In Azure Container Apps, secrets live at the **application** level, outside any single revision:
+- Adding, removing or changing a secret is an **application-scope** change, so it doesn't create a new revision.
+- Learn: an updated secret "doesn't automatically affect existing revisions". You respond in one of two ways: **deploy a new revision** or **restart an existing revision**.
+- The revision management page says it directly: when you modify secrets, restart the active revisions so they can access the secrets (`az containerapp revision restart --revision <name> -g <rg>`).
+## Why the old key stays
+An environment variable that references a secret (`secretref:`) is resolved when the container starts. Running replicas keep the value they started with until the revision restarts.
+## Exception worth knowing
+A secret that is a **Key Vault reference without a version** is refreshed by the platform within 30 minutes, and revisions that use it in an environment variable are restarted automatically. A plain Container Apps secret has no such refresh.
+W: Restart the revision: restarting the active revision starts fresh replicas that resolve the secret reference again, which is the documented way to apply a changed secret without a new revision.
+X: B=Multiple revision mode: revision mode only controls how many revisions are active at once; changing it creates no new revision and doesn't refresh secret values.
+C=Traffic weight: traffic rules are application-scope ingress settings; reapplying 100% to the same revision doesn't restart its replicas.
+D=Wait for scale-out: relying on new replicas leaves existing replicas on the old key indefinitely and gives no control over when the change lands.
+T: A changed Container Apps secret reaches running containers only after a revision restart or a new revision.
+V: Azure Container Apps
+
+@ AI-200 D1 T1.2 advanced definition
+S: A team keeps its embedding service in Azure Container Apps in multiple revision mode and wants to know which planned edits will produce a new revision that they must then route traffic to. The planned edits are listed in the options and are applied to the container app resource one at a time. Which TWO edits create a new revision? (Select TWO)
+A: Changing the container image tag from `embedder:1.4` to `embedder:1.5` in the container definition of the app template
+B: Adding a custom `azure-servicebus` scale rule with a `messageCount` of 20 to the app's scale section in the template
+C: Updating the value of the `openai-key` secret that the container's environment variable references through `secretRef`
+D: Changing the ingress traffic weights so that the two active revisions each receive 50% of the requests
+E: Adding a revision label named `canary` to an existing revision so testers get its dedicated label URL
+K: A,B
+G: ## Revision-scope vs application-scope
+Every edit to a container app falls into one of two groups:
+- **Revision-scope**: anything under `properties.template`. It creates a **new revision**. Learn lists the revision suffix, **container configuration and images**, and **scale rules**.
+- **Application-scope**: anything under `properties.configuration`. It applies to all revisions and creates **no** revision. Learn lists secret values, revision mode, ingress settings (turning ingress on or off, **traffic splitting rules**, **labels**), registry credentials and Dapr settings.
+## Why it matters in multiple revision mode
+In multiple revision mode a new revision doesn't automatically take traffic. Knowing which edits produce one tells you when to run `az containerapp ingress traffic set` again.
+## Example
+`az containerapp update --image ...:1.5` produces `embedder--<suffix>`; `az containerapp ingress traffic set --revision-weight ...` only changes routing.
+W: A=Image change: the container image sits in `properties.template`, so a new tag is a revision-scope change that produces a new revision.
+B=Scale rule: scale rules are part of the template; Learn states that adding or editing scale rules creates a new revision.
+X: C=Secret value: secrets sit in `properties.configuration`; changing one creates no revision, and revisions must be restarted to see it.
+D=Traffic weights: traffic splitting rules are ingress configuration, an application-scope change applied without a new revision.
+E=Revision label: labels are also ingress configuration; adding one points a URL at an existing revision without creating another.
+T: Template edits (image, containers, scale rules, suffix) create revisions; configuration edits (secrets, ingress, traffic, labels, mode) don't.
+V: Azure Container Apps
+
+@ AI-200 D1 T1.2 applied troubleshooting
+S: A developer deploys a FastAPI container that listens on port 8000 to Azure Container Apps with external ingress and target port 80. No health probes are defined. After ten minutes the revision shows Degraded with "Deployment Progress Deadline Exceeded. 0/1 replicas ready". What should she change?
+A: Set the ingress target port to 8000, the port the app listens on
+B: Raise the maximum replicas so that more replicas can become ready
+C: Switch the ingress type from HTTP to TCP and keep port 80
+D: Add an HTTP scale rule with a concurrency of 1 request
+K: A
+G: ## Default probes follow the target port
+Learn's health probes page: when ingress is enabled and you don't define a probe type, default **startup**, **readiness** and **liveness** probes are added to the main app container. All three use **TCP** on the **ingress target port**.
+## What the symptom means
+Learn's troubleshooting table lists a revision that ends as Provisioned but **Degraded** with `Deployment Progress Deadline Exceeded. 0/1 replicas ready` and points to the health probe configuration. Here the TCP probes knock on port 80, nothing listens there, so no replica ever becomes ready.
+## The fix
+Learn: verify the **target port** is the port your app listens on (or the port exposed in its Dockerfile). With target port 8000, ingress forwards traffic there and the default probes succeed:
+`az containerapp ingress update -n rag-api -g rg-ai --target-port 8000`
+W: Target port 8000: ingress and the default TCP probes both use the target port, so matching it to the listening port lets replicas pass readiness and receive traffic.
+X: B=More replicas: every replica fails the same probe on port 80, so more replicas only multiplies unready replicas.
+C=TCP ingress: the transport type isn't the problem; port 80 still has no listener, and external TCP ingress also needs a custom VNet.
+D=HTTP scale rule: scale rules decide how many replicas run; they don't change which port readiness is checked on.
+T: In Container Apps the target port must equal the container's listening port, because the default probes check that port.
+V: Azure Container Apps
+
+@ AI-200 D1 T1.2 advanced use-case
+S: A team runs `chat-api` in Azure Container Apps in multiple revision mode. The live revision, labeled `blue`, gets 100% of traffic. They deploy a new build as revision `chat-api--c6f1515` and want QA to test it at a stable URL while users stay on blue, then move all users with one command and be able to move back instantly. What should they do after deploying the new revision?
+A: Add the label `green` to the new revision, let QA use its label FQDN, then set label weights `blue=0 green=100`
+B: Switch to single revision mode, let QA use the revision's own FQDN, then restart the blue revision when a rollback is needed
+C: Add the label `green` to the new revision, set its traffic weight to 50% for QA, then deactivate blue when QA is finished
+D: Create a second container app for the build, let QA use its default FQDN, then change the DNS record of the custom domain
+K: A
+G: ## Blue-green with revisions and labels
+Learn builds blue-green in Container Apps from three parts:
+- **Multiple revision mode** so two revisions can be active.
+- **Labels**: each label gives a stable URL to the one revision it's attached to: `chat-api---green.<env-id>.<region>.azurecontainerapps.io` (three dashes). Traffic to a label URL bypasses the traffic split.
+- **Traffic weights** on the app's main URL, set by revision name or by label: `az containerapp ingress traffic set -n chat-api -g rg --label-weight blue=0 green=100`.
+## Flow
+1. Deploy the new build (deterministic name via `--revision-suffix`).
+2. `az containerapp revision label add --label green --revision chat-api--c6f1515`.
+3. QA tests the green label URL while blue keeps 100%.
+4. Shift the weights to green; to roll back, shift them back. The blue revision stays active, so rollback is immediate.
+W: Label plus label weights: the label URL gives QA a stable path to the new revision with zero user traffic, and one label-weight command moves (or returns) all users.
+X: B=Single revision mode: single mode shifts all traffic to the new revision as soon as it's ready and deprovisions the old one, so there is no QA window and no instant rollback.
+C=50% for QA: a 50% weight sends half of the real users to the untested build; QA needs the label URL, not a traffic share.
+D=Second container app: it works only with extra infrastructure, and DNS changes are subject to caching, so rollback isn't instant.
+T: Blue-green in Container Apps = multiple revision mode + labels for test URLs + label weights for the switch.
+V: Azure Container Apps
+
+@ AI-200 D1 T1.2 advanced tradeoff
+S: A document-summary API in Azure Container Apps uses a vendor key stored in Azure Key Vault. Security rotates the key every month by adding a new secret version, and the app must use the new version within an hour without anyone redeploying or restarting it. No key may be stored in the app's configuration. The app has a system-assigned managed identity. How should the developer supply the key?
+A: Create a Key Vault reference secret with the versionless secret URI and the identity, grant Key Vault Secrets User, and reference it in an environment variable
+B: Create a Key Vault reference secret with the current version's URI and the identity, grant Key Vault Secrets User, and update the URI after each rotation
+C: Have the release pipeline read the key and store it as a Container Apps secret, then reference that secret from an environment variable in the template
+D: Create a Key Vault reference secret with the versionless secret URI, grant the identity Key Vault Secrets Officer, and mount the secret as a file
+K: A
+G: ## Key Vault references in Container Apps
+A Container Apps secret can hold a value directly or be a **reference to a Key Vault secret**:
+- Enable a managed identity on the app and grant it the **Key Vault Secrets User** role on the vault (read secret contents).
+- Define the secret as a Key Vault reference with the secret URI and the identity.
+- Reference it from an environment variable (`secretRef`) or a secret volume.
+## Versioned or versionless URI
+- `https://kv.vault.azure.net/secrets/vendor-key/<version>`: pinned to one version; nothing changes on rotation.
+- `https://kv.vault.azure.net/secrets/vendor-key`: the **latest** version. Learn: the app retrieves newer versions **within 30 minutes**, and active revisions that reference the secret in an environment variable are **restarted automatically** to pick up the value.
+## Applied here
+The versionless reference meets "within an hour, no redeploy, no restart by anyone" and keeps the key out of app configuration.
+W: Versionless Key Vault reference: Container Apps polls for new versions within 30 minutes and restarts revisions that use it in an environment variable, while Secrets User is the least-privilege read role.
+X: B=Version-specific URI: a pinned version never changes, so every rotation needs someone to update the URI, which breaks the no-manual-step requirement.
+C=Pipeline-copied secret: the key then sits in the app's own secret store, which the requirement forbids, and a rotation needs a new pipeline run plus a restart.
+D=Secrets Officer: the reference would work, but Secrets Officer also lets the app create and delete secrets, far more than the read access it needs.
+T: Use a versionless Key Vault reference with Key Vault Secrets User when a Container Apps secret must follow rotations automatically.
+V: Azure Container Apps, Azure Key Vault
+
+@ AI-200 D1 T1.2 advanced comparison
+S: A team adds a cross-encoder re-ranking service to its RAG platform in Azure Container Apps. Each replica loads models that need about 48 GiB of memory and 8 vCPUs, and the service runs under steady load around the clock, so the team wants predictable cost per instance. It should share the environment and virtual network with the existing serverless APIs. Which hosting choice fits?
+A: A workload profiles environment with a Dedicated Memory Optimized (E-series) profile sized for the replicas, while other apps stay on Consumption
+B: The default Consumption profile of a workload profiles environment, with each replica set to the largest CPU and memory combination offered
+C: A Consumption-only environment, which runs every app on the Consumption plan and bills only for each app's own resource usage
+D: A Flexible workload profile in the existing environment, which combines Consumption billing with single-tenant compute and larger replica sizes
+K: A
+G: ## Environment types
+- **Workload profiles environment** (default): supports both the **Consumption** plan and **Dedicated** profiles in one environment and one virtual network.
+- **Consumption only environment** (legacy): Consumption plan only.
+## Profile sizes that matter here
+- **Consumption** (general purpose): 0.25-4 vCPU and 0.5-8 GiB per replica.
+- **Dedicated General Purpose** D4-D32: 4-32 vCPU, 16-128 GiB per node.
+- **Dedicated Memory Optimized** E4-E32: 4-32 vCPU, 32-256 GiB per node, meant for in-memory data or ML models.
+- **Flexible** (preview): 0.25-4 vCPU, 0.5-16 GiB per replica.
+Dedicated profiles run on reserved compute and bill per profile instance, which Learn calls more cost-effective for steady workloads.
+## Applied here
+48 GiB and 8 vCPU per replica exceed Consumption and Flexible limits, steady load favours per-instance billing, and a workload profiles environment keeps the re-ranker beside the existing Consumption apps.
+W: Dedicated Memory Optimized profile: E-series nodes provide the memory a 48 GiB replica needs, bill per instance for steady load, and coexist with Consumption apps in one environment.
+X: B=Consumption profile: Consumption replicas top out at 4 vCPU and 8 GiB, far below the 48 GiB the models need.
+C=Consumption-only environment: this legacy type offers only the Consumption plan, so it has the same 8 GiB ceiling and no Dedicated profiles.
+D=Flexible profile: it's in preview and limited to 16 GiB per replica, so it fails both the GA expectation and the memory need.
+T: Replicas larger than 4 vCPU / 8 GiB need a Dedicated profile in a workload profiles environment; memory-heavy models fit the E-series.
+V: Azure Container Apps
+
+@ AI-200 D1 T1.2 advanced comparison
+S: A legal-AI startup must process each uploaded contract as its own unit of work: one Service Bus message per contract, a 20-minute run that extracts clauses and writes embeddings, and dedicated CPU and memory for every run. Nothing should run when the queue is empty, and the team wants a history of each run's success or failure. Which Azure Container Apps resource should they deploy?
+A: A Container Apps job with the Event trigger type and an `azure-servicebus` scale rule that starts an execution for queued messages
+B: A container app with no ingress, minimum replicas 0 and an `azure-servicebus` scale rule that adds replicas for queued messages
+C: A Container Apps job with the Schedule trigger type and a cron expression of `*/5 * * * *` that drains the queue every five minutes
+D: A container app with external ingress and an HTTP scale rule, called by a Service Bus push subscription for each new message
+K: A
+G: ## Apps vs jobs
+- **Apps** run continuously; a failed container restarts. A scale rule decides how many replicas process events, and each replica keeps processing.
+- **Jobs** start, run for a finite time and stop. Triggers: **Manual**, **Schedule** (cron, UTC) and **Event**.
+## Event-driven jobs
+Event jobs use KEDA **ScaledJob**-style scalers: the scale rule decides how many **executions** to start, and each execution typically handles a single event. Learn: use jobs "when each event requires a new instance of the container with dedicated resources or needs to run for a long time". Learn's own example table lists "a job that processes a single message ... from an Azure queue and then stops" as an Event job with a custom scale rule. Each job keeps an execution history (latest 100 for scheduled and event jobs).
+## Applied here
+One message = one contract = one 20-minute run with its own resources, nothing when idle, plus per-run status: an Event job.
+W: Event-triggered job: each queued message starts an execution with its own resources, nothing runs on an empty queue, and execution history records each run's result.
+X: B=Container app with a queue rule: it scales to zero too, but replicas are long-running workers that share messages, with no per-contract execution record or per-run isolation.
+C=Scheduled job: cron runs every five minutes whether or not messages wait, and one execution drains many contracts instead of one per run.
+D=HTTP app with a push subscription: Service Bus doesn't push to webhooks, and an HTTP replica handles many requests rather than one isolated run.
+T: One event = one isolated, finite run with history means a Container Apps Event job, not a scaled app.
+V: Azure Container Apps, Azure Service Bus
+
+@ AI-200 D1 T1.2 applied troubleshooting
+S: A manual Container Apps job re-embeds documents. For one run, a developer starts it with `az containerapp job start --yaml run.yaml`, where `run.yaml` contains only a `containers` entry with the new `MODEL_NAME` variable. The execution fails because the container has no image. Why?
+A: An override replaces the whole template, so the file must contain every setting
+B: Manual jobs ignore environment variables unless they're defined as job secrets
+C: The `--yaml` option is only supported for jobs that use the Schedule trigger
+D: The job needs a new revision before an override can change any variable
+K: A
+G: ## Starting an execution with overrides
+Any job type can be started on demand. You can override its configuration for **one execution** (for example an environment variable or the command), and the job's saved configuration doesn't change.
+## The catch
+Learn: "When you override a configuration, the job's **entire template configuration is replaced** with the new configuration. Ensure that the new configuration includes all required settings."
+## The documented way
+1. Export the current template: `az containerapp job show -n reembed -g rg --query "properties.template" --output yaml > run.yaml`
+2. Edit only the `env` section in that file.
+3. `az containerapp job start -n reembed -g rg --yaml run.yaml`
+W: Template replaced: the override isn't merged, so a file with only an env change starts a container definition with no image; export the full template first and edit it.
+X: B=Secrets only: environment variables can be plain values or secret references; nothing requires job variables to be secrets.
+C=Schedule only: execution overrides apply to any job type, including manual jobs started on demand.
+D=New revision: jobs don't use revisions; an override applies to a single execution without changing the job.
+T: A Container Apps job start override replaces the entire template, so start from the exported full template.
+V: Azure Container Apps
+
+@ AI-200 D1 T1.2 applied use-case
+S: In one Container Apps environment, a public `chat-web` app calls an `embedder` app. The embedder must never be reachable from outside the environment, and the team wants no extra networking resources or hard-coded environment IDs. How should they configure and call the embedder?
+A: Enable internal ingress on `embedder` and call it from `chat-web` at `http://embedder`
+B: Disable ingress on `embedder` and call it from `chat-web` at its default FQDN
+C: Enable external ingress on `embedder` with an IP restriction that allows `chat-web`
+D: Enable external TCP ingress on `embedder` and call it on its exposed port
+K: A
+G: ## Ingress visibility
+- **External**: the app is published at the environment's inbound endpoint (public, or the internal load balancer in an internal environment) and is reachable by other apps.
+- **Internal**: the app's FQDN (`embedder.internal.<env-id>.<region>.azurecontainerapps.io`) is reachable **only from other apps in the same environment**; requests from outside get a 404 from the environment proxy.
+## Calling by name
+Inside one environment, the built-in DNS resolves the **app name**: `http://embedder`. Traffic goes through the environment's Envoy proxy and never leaves the environment. Learn recommends the short name for calls between apps in the same environment.
+## Applied here
+Internal ingress keeps the embedder private; the app name avoids hard-coding the environment's unique ID.
+W: Internal ingress and the app name: internal ingress limits the embedder to apps in the environment, and `http://embedder` resolves through the environment DNS without IDs.
+X: B=No ingress: without ingress the app has no FQDN or app-name endpoint, so plain HTTP calls can't reach it at all.
+C=External with IP restriction: the app stays published at the environment's public endpoint, which violates "never reachable from outside".
+D=External TCP ingress: it requires a custom VNet and still publishes the app outside the environment.
+T: For app-to-app calls inside one environment, use internal ingress and call `http://<app-name>`.
+V: Azure Container Apps
+
+@ AI-200 D1 T1.2 applied use-case
+S: A Python vector-search service exposes a gRPC API and is deployed to Azure Container Apps with HTTP ingress. Calls from another container app fail because the protocol never reaches the container as HTTP/2 end to end. Which ingress setting should the developer change?
+A: Set the ingress transport to HTTP/2 for the gRPC service
+B: Enable session affinity so each client stays on one replica
+C: Set the client certificate mode to Require on the ingress
+D: Add an extra TCP port that maps to the same target port
+K: A
+G: ## Ingress transport
+Container Apps ingress has a `transport` property:
+- **Auto** (default): negotiates HTTP/1.1 and HTTP/2, for standard web APIs.
+- **HTTP/2**: enables HTTP/2 **end to end**; Learn calls it required for **gRPC** services.
+- **TCP**: raw TCP for non-HTTP protocols.
+HTTP ingress supports WebSocket and gRPC, but a gRPC backend needs the HTTP/2 transport so the proxy speaks HTTP/2 to the container.
+## Related checks from the troubleshooting guide
+"Does your client use HTTP/1 or HTTP/2? Verify Transport is set to the correct HTTP version."
+W: HTTP/2 transport: gRPC runs on HTTP/2, and this transport makes the ingress proxy use HTTP/2 all the way to the container.
+X: B=Session affinity: sticky sessions route a client to the same replica; they don't change the protocol used to the container.
+C=Client certificate mode: mTLS authenticates clients; it does nothing for the HTTP version and would reject callers without certificates.
+D=Extra TCP port: extra ports carry raw TCP; each target port must be unique, and built-in HTTP features don't apply there.
+T: gRPC services in Container Apps need the ingress transport set to HTTP/2.
+V: Azure Container Apps
+
+@ AI-200 D1 T1.2 advanced use-case
+S: A summarization worker in Azure Container Apps processes messages from the Service Bus queue `summaries`. It must scale out by queue length (one replica per 10 messages) and scale to zero when idle. Security forbids connection strings, SAS keys and stored secrets. The app has a user-assigned managed identity with a Service Bus data role. How should the developer define the scale rule?
+A: A custom rule of type `azure-servicebus` with `queueName`, `namespace` and `messageCount=10` metadata and `--scale-rule-identity` set to the identity's resource ID
+B: A custom rule of type `azure-servicebus` with the same metadata and `--scale-rule-auth connection=sb-conn`, where `sb-conn` is a Key Vault reference secret
+C: A KEDA `TriggerAuthentication` manifest that references the identity, applied with `kubectl apply` to the environment, plus a `ScaledObject` for the worker
+D: An HTTP scale rule with `--scale-rule-http-concurrency 10` and minimum replicas 0, so the worker scales with the rate of messages it completes
+K: A
+G: ## Container Apps scale rules are KEDA scalers
+Container Apps uses KEDA. A **custom** scale rule takes any ScaledObject-based KEDA scaler:
+- `custom.type` = the KEDA scaler `type` (`azure-servicebus`).
+- `custom.metadata` = the scaler's metadata (`queueName`, `namespace`, `messageCount`).
+## Two ways to authenticate
+- **Secrets**: an `auth` entry maps the KEDA `triggerParameter` (for example `connection`) to a Container Apps secret.
+- **Managed identity**: for Azure Queue Storage, **Service Bus** and Event Hubs scalers, set the rule's `identity` property (CLI `--scale-rule-identity`) to a user-assigned identity resource ID or `system`. Learn: use managed identity where possible to avoid storing secrets. The portal doesn't support identity-based scale rules; use the CLI or ARM/Bicep.
+## Example
+```
+az containerapp update -n summarizer -g rg \
+  --scale-rule-name sb-rule --scale-rule-type azure-servicebus \
+  --scale-rule-metadata "queueName=summaries" "namespace=sb-ai" "messageCount=10" \
+  --scale-rule-identity <identity-resource-id> --min-replicas 0
+```
+W: Identity-based Service Bus rule: the scaler reads queue length with the managed identity, so no connection string or secret exists, and `messageCount=10` sets one replica per 10 messages.
+X: B=Connection string via Key Vault: it scales correctly, but the scaler still authenticates with a connection string secret, which the policy forbids.
+C=TriggerAuthentication with kubectl: Container Apps doesn't expose the Kubernetes API; KEDA objects are mapped to the app's scale rule properties instead.
+D=HTTP scale rule: HTTP rules count concurrent HTTP requests to the app; a queue worker receives none, so queue length never drives scaling.
+T: Container Apps scale rules for Service Bus can authenticate with a managed identity through the rule's identity property.
+V: Azure Container Apps, Azure Service Bus
+
+@ AI-200 D1 T1.2 applied troubleshooting
+S: A background indexing worker in Azure Container Apps has ingress disabled and no scale rules, so it uses the default scale settings. It processed messages after deployment, then scaled to zero and never started again although new messages arrived. Which TWO changes each fix this? (Select TWO)
+A: Set the minimum replica count to 1 for the worker revision
+B: Add a custom scale rule for the queue the worker reads
+C: Add an HTTP scale rule with a concurrency of one request
+D: Raise the maximum replica count from 10 to 30 replicas
+E: Switch the app from single to multiple revision mode
+K: A,B
+G: ## The default scale rule
+With no scale rule defined, Container Apps applies the **default rule**: HTTP, minimum 0, maximum 10 replicas.
+## The trap
+Learn (Important box): if ingress is disabled and you define neither `minReplicas` nor a custom rule, the app **scales to zero and has no way of starting back up**. Nothing sends HTTP requests to an app without ingress, so the HTTP trigger never fires.
+## Two ways out
+- `minReplicas` 1 or higher keeps at least one replica always running (billed while idle at the idle rate where applicable).
+- A **custom** KEDA rule on the event source (Service Bus, Event Hubs, Kafka, Redis, Storage queue) wakes the app from zero when work arrives.
+W: A=Minimum replicas 1: one replica always runs, so the worker never sits at zero with no trigger to start it.
+B=Custom queue rule: KEDA polls the queue and scales the app out from zero when messages arrive, without needing HTTP traffic.
+X: C=HTTP scale rule: with ingress disabled no HTTP request ever reaches the app, so the rule can't trigger a scale-out.
+D=Maximum replicas: the ceiling isn't the problem; the app never leaves zero, so a higher maximum changes nothing.
+E=Multiple revision mode: revision mode controls active revisions and traffic, not what wakes a revision from zero.
+T: An app without ingress needs a custom scale rule or minReplicas >= 1, or it can scale to zero for good.
+V: Azure Container Apps
+
+@ AI-200 D1 T1.2 advanced troubleshooting
+S: A container app has a custom `azure-servicebus` rule with `messageCount` 5, minimum 0 and maximum 20 replicas. A burst puts 50 messages in the queue while one replica is running. The team expected ten replicas at the next polling cycle, but the replica count shows 4, then climbs to 8 and 10 over the following cycles. What explains this?
+A: KEDA scales out in steps, so each decision is limited to max(4, 2 x current replicas) below the desired count
+B: The cool down period of 300 seconds delays every scale-out until the queue length has stayed stable long enough
+C: The scale down stabilization window of 300 seconds counts against scale-out, so only part of the target is reached
+D: The polling interval applies only to HTTP rules, so queue-based rules fall back to adding a fixed four replicas
+K: A
+G: ## Scale behavior in Container Apps
+- Polling interval: 30 seconds (event rules, not HTTP/TCP)
+- Cool down period: 300 seconds (only for scaling in from the last replica to 0)
+- Scale up stabilization window: 0 seconds
+- Scale down stabilization window: 300 seconds
+- Scale up step: 1, 4, 8, 16, 32 ... up to the maximum
+## The algorithm
+`desiredReplicas = ceil(currentMetricValue / targetMetricValue)` and then the app scales to `min(maxReplicaCount, desiredReplicas, max(4, 2 * currentReplicaCount))`.
+## Worked example
+Queue 50, target 5: desired = 10.
+- At 1 replica: min(20, 10, max(4, 2)) = **4**
+- At 4: min(20, 10, 8) = **8**
+- At 8: min(20, 10, 16) = **10**
+That is exactly the observed 4 -> 8 -> 10.
+W: Step-limited scale-out: each decision is capped at max(4, 2 x current), so from one replica the app goes to 4, then 8, then the desired 10.
+X: B=Cool down period: the cool down only delays the final scale-in from one replica to zero after the last event; it never slows scale-out.
+C=Scale down stabilization: this window governs removing replicas; the scale up window is 0 seconds.
+D=Polling only for HTTP: it's the reverse: the 30-second polling interval applies to event rules, not to HTTP and TCP rules.
+T: Container Apps scale-out grows in steps (1, 4, 8, 16 ...) capped at max(4, 2x current) until it reaches ceil(metric/target).
+V: Azure Container Apps
+
+@ AI-200 D1 T1.2 applied use-case
+S: A RAG chat API in Azure Container Apps spends seconds on each request waiting for model responses. The team wants one replica per five concurrent requests, at most 30 replicas, and no cold start for the first user in the morning. Which scale settings fit?
+A: HTTP rule with concurrency 5, minimum replicas 1 and maximum replicas 30
+B: HTTP rule with concurrency 5, minimum replicas 0 and maximum replicas 30
+C: TCP rule with 5 concurrent connections, minimum 1 and maximum 30 replicas
+D: Custom CPU rule at 5 percent use, minimum 1 and maximum 30 replicas
+K: A
+G: ## HTTP scale rules
+An HTTP rule adds a replica when concurrent requests exceed `concurrentRequests` (CLI `--scale-rule-http-concurrency`, default 10). Every 15 seconds, concurrency is computed as requests in the past 15 seconds divided by 15.
+## Limits
+- `minReplicas` default 0: the app can scale to zero, and the first request then waits for a replica to start.
+- `maxReplicas` default 10, configurable up to 1,000.
+Learn: to keep an instance always running, set the minimum to 1 or higher.
+## Example
+`az containerapp update -n chat-api -g rg --scale-rule-name http-rule --scale-rule-type http --scale-rule-http-concurrency 5 --min-replicas 1 --max-replicas 30`
+W: HTTP concurrency 5 with minimum 1: it scales per five concurrent requests up to 30 replicas, and one warm replica removes the morning cold start.
+X: B=Minimum 0: the app scales to zero overnight, so the first morning request waits for a cold start.
+C=TCP rule: it counts TCP connections, not HTTP requests; keep-alive connections carry many requests, so it misses the stated target.
+D=CPU rule: a request waiting on a model uses almost no CPU, so a CPU target doesn't track concurrent requests at all.
+T: Scale a request-bound API with an HTTP concurrency rule; set minReplicas 1 to avoid cold starts.
+V: Azure Container Apps
+
+@ AI-200 D1 T1.2 advanced troubleshooting
+S: An embedding worker in Azure Container Apps runs in multiple revision mode. A developer replaced its CPU scale rule with an `azure-servicebus` rule, and a new revision appeared. Days later, the old revision is still active with the CPU rule, both revisions pull from the queue, and the replica counts are hard to explain. Which configuration change does Learn recommend for apps that use non-HTTP event scale rules?
+A: Set the app's active revisions mode to single, so each update deactivates the old revision and only one set of rules applies
+B: Keep multiple revision mode and give the old revision 0% traffic weight, so its replicas stop receiving queue messages from Service Bus
+C: Keep multiple revision mode and add a label to the new revision, so the Service Bus scaler targets only the labeled revision's replicas
+D: Copy the new rule into the old revision with `az containerapp revision copy`, so both revisions scale on the same queue metric
+K: A
+G: ## Scale rules belong to revisions
+Scale rules are revision-scope: changing them creates a **new revision**. Learn's considerations: in multiple revision mode "adding a new scale trigger creates a new revision of your application but your old revision remains available with the old scale rules".
+## Event rules and traffic
+Traffic weights and labels act on **HTTP ingress** traffic. A queue worker pulls messages itself, so every active revision keeps consuming, each scaled by its own rules.
+## Recommendation
+Learn's note on scale rules: set `properties.configuration.activeRevisionsMode` to **single** when using non-HTTP event scale rules. In single mode the new revision takes over once ready and old revisions are deprovisioned automatically.
+`az containerapp revision set-mode -n embedder -g rg --mode single`
+W: Single revision mode: old revisions are deactivated after each update, so only the current revision and its Service Bus rule consume the queue.
+X: B=Zero traffic weight: weights route HTTP ingress requests; the old revision's replicas still pull messages from the queue on their own.
+C=Label on the new revision: labels give an HTTP URL to one revision; the queue scaler and message consumption ignore labels.
+D=Revision copy: copying creates yet another revision; the old one would still be active, and two revisions would still compete for messages.
+T: Apps scaled by non-HTTP event rules should run in single revision mode.
+V: Azure Container Apps, Azure Service Bus
+
+@ AI-200 D1 T1.2 applied definition
+S: A developer converts a KEDA `ScaledObject` for a Redis list scaler into an Azure Container Apps custom scale rule. Its `TriggerAuthentication` has a `secretTargetRef` with `parameter: password`. How does that entry map to the Container Apps rule?
+A: An auth entry with `triggerParameter: password` and `secretRef` naming a container app secret
+B: A metadata entry `password` whose value is the Redis password copied in plain text
+C: An auth entry with `secretRef: password` and `triggerParameter` naming the Kubernetes secret
+D: An environment variable `password` in the first container, read through the `FromEnv` suffix
+K: A
+G: ## Mapping a KEDA scaler to Container Apps
+- `ScaledObject.triggers[].type` -> `custom.type`
+- `ScaledObject.triggers[].metadata` -> `custom.metadata`
+- `TriggerAuthentication.secretTargetRef[]` -> one entry in the rule's `auth` array:
+  - `triggerParameter` = the `secretTargetRef`'s **`parameter`** (here `password`)
+  - `secretRef` = the name of a **Container Apps secret** that holds the value (the secret is created in the app's `secrets` array)
+## Example
+```
+custom:
+  type: redis
+  metadata: { listName: jobs, listLength: '10', address: ... }
+  auth:
+    - secretRef: redis-password
+      triggerParameter: password
+```
+CLI form: `--secrets redis-password=<value> --scale-rule-auth "password=redis-password"`.
+W: triggerParameter plus secretRef: the KEDA parameter name goes to `triggerParameter`, and `secretRef` points to the container app secret holding the value.
+X: B=Plain-text metadata: metadata carries non-secret settings; a password there is exposed in the template and isn't how KEDA auth is mapped.
+C=Swapped fields: the parameter name belongs in `triggerParameter`, and `secretRef` must name a container app secret, not a Kubernetes secret.
+D=FromEnv variable: `FromEnv` metadata reads plain environment variables of the first container; it doesn't replace the TriggerAuthentication mapping.
+T: KEDA `secretTargetRef.parameter` becomes `auth.triggerParameter`, and the value comes from a Container Apps secret via `secretRef`.
+V: Azure Container Apps
+
+@ AI-200 D1 T1.2 applied use-case
+S: An internal document-search API runs on AKS. Virtual machines in a peered virtual network must reach it at a private IP address on port 443, and it must never get a public IP. Which Kubernetes Service should the developer create?
+A: Type `LoadBalancer` with the `azure-load-balancer-internal: "true"` annotation
+B: Type `ClusterIP`, which gives the API a private IP address inside the cluster
+C: Type `LoadBalancer` without annotations, protected by a network security group
+D: Type `ExternalName`, which publishes a private DNS entry for the API pods
+K: A
+G: ## Service types in AKS
+- **ClusterIP** (default): an internal IP usable only **inside the cluster**.
+- **NodePort**: a port on each node's IP.
+- **LoadBalancer**: creates an Azure load balancer and connects the pods to its backend pool. By default it gets a **public** IP.
+- **ExternalName**: a DNS alias, no load balancing to pods.
+## Internal load balancer
+Add the annotation `service.beta.kubernetes.io/azure-load-balancer-internal: "true"` to a `LoadBalancer` Service and AKS creates an **internal** load balancer with a private IP from the virtual network. Internal load balancers get only a private IP and can't be reached from the internet.
+```
+apiVersion: v1
+kind: Service
+metadata:
+  name: doc-search
+  annotations:
+    service.beta.kubernetes.io/azure-load-balancer-internal: "true"
+spec:
+  type: LoadBalancer
+  ports: [{ port: 443, targetPort: 8443 }]
+  selector: { app: doc-search }
+```
+W: Internal LoadBalancer: the annotation makes AKS create an internal Azure load balancer with a private VNet IP that peered VMs can reach and the internet can't.
+X: B=ClusterIP: the cluster IP is reachable only from inside the cluster, not from VMs in another virtual network.
+C=Public LoadBalancer with an NSG: it still assigns a public IP, which the requirement forbids even if traffic is filtered.
+D=ExternalName: it creates a DNS alias to an external name and doesn't load-balance to the API pods.
+T: For VNet-only access to an AKS service, use a LoadBalancer Service with the azure-load-balancer-internal annotation.
+V: Azure Kubernetes Service (AKS), Azure Load Balancer
+
+@ AI-200 D1 T1.2 advanced troubleshooting
+S: An AKS Deployment for a RAG API defines a liveness probe on `/health`. That endpoint checks the PostgreSQL connection before returning 200. During a 90-second database failover, all API pods are restarted repeatedly and some enter CrashLoopBackOff, so the API stays down after the database is back. How should the developer change the probes?
+A: Point liveness at a process-only endpoint and use a readiness probe for the database check, so pods leave the Service but aren't restarted
+B: Keep the database check in the liveness probe and raise `initialDelaySeconds` to 120, so restarted pods wait before the first liveness check
+C: Replace the liveness probe with a startup probe that checks the database, so the database check runs for the whole life of the pod
+D: Keep the liveness probe and set the Deployment to more replicas, so enough pods survive the failover to keep serving the API
+K: A
+G: ## What each probe does in Kubernetes
+- **Liveness**: the kubelet **restarts** the container when it fails.
+- **Readiness**: a pod that isn't ready is **removed from Service load balancers**, but isn't restarted.
+- **Startup**: liveness and readiness don't start until it succeeds; it protects slow starts only.
+## Why the outage got longer
+A dependency check in the liveness probe turns a database blip into container restarts across every replica. Repeated restarts end in `CrashLoopBackOff`, whose back-off delays keep pods down even after the database returns. Learn's CrashLoopBackOff causes include misconfigured liveness or readiness probes and dependencies that aren't ready.
+## Better split
+- Liveness: `/livez` checks only that the process responds.
+- Readiness: `/readyz` checks PostgreSQL; pods drop out of the Service during the failover and come back on their own.
+W: Process-only liveness plus dependency readiness: pods stop receiving traffic while the database is unavailable and return without restarts once it recovers.
+X: B=Longer initial delay: it only postpones the first check after each start; once checks begin, the failover still fails liveness and restarts pods.
+C=Startup probe: a startup probe runs only until the first success, so it doesn't follow the database for the pod's lifetime.
+D=More replicas: every replica runs the same liveness check against the same database, so all of them restart together.
+T: Put dependency checks in readiness probes; liveness should only tell whether the process itself is stuck.
+V: Azure Kubernetes Service (AKS), Azure Database for PostgreSQL
+
+@ AI-200 D1 T1.2 applied troubleshooting
+S: After `kubectl apply`, pods of the AKS Deployment `reranker` stay Pending. `kubectl describe pod` shows "0/3 nodes are available: 3 Insufficient memory." The manifest requests 24Gi memory per pod on 16 GiB nodes; monitoring shows the app uses about 3 GiB. What should the developer do?
+A: Lower the pod's memory request to match measured use, plus headroom
+B: Raise the memory limit to 32Gi so the scheduler can place the pod
+C: Remove the memory limit and keep the 24Gi memory request unchanged
+D: Add a liveness probe so the kubelet restarts the Pending pods
+K: A
+G: ## Requests drive scheduling
+The scheduler places a pod only on a node whose **allocatable** resources can cover the pod's **requests**. Limits cap what a running container may use; they don't help placement.
+## Reading the error
+`Insufficient memory` (pods stay `Pending`): the pod's memory request exceeds what any eligible node can still allocate. Learn's fixes: inspect requests with `kubectl describe pod` / `kubectl describe node`, **right-size the requests**, free reserved capacity, or provide a node large enough.
+## Applied here
+A 24Gi request can never fit a 16 GiB node. The app uses about 3 GiB, so a request near 4Gi (with a sensible limit) fits and still protects the node.
+W: Right-size the request: the scheduler compares requests with node allocatable memory, so a request near actual use lets the pod be placed.
+X: B=Higher limit: limits don't affect scheduling, and a limit is never lower than the request, so the pod still can't fit.
+C=Remove the limit: the 24Gi request still exceeds every node, so the pod stays Pending.
+D=Liveness probe: probes act on running containers; a Pending pod has no node or container for the kubelet to restart.
+T: Pending with Insufficient memory means requests exceed node allocatable; right-size requests or use larger nodes.
+V: Azure Kubernetes Service (AKS)
+
+@ AI-200 D1 T1.2 advanced troubleshooting
+S: A developer builds an image on an ARM64 laptop and pushes `rag/ingest:2.0` to Azure Container Registry. On AKS, whose nodes are AMD64, the new pods show ImagePullBackOff. `kubectl describe pod` reports "no match for platform in manifest: not found" followed by a 401 Unauthorized. Older tags built in the pipeline pull fine. What should the developer do?
+A: Push an AMD64 or multi-architecture build of `rag/ingest:2.0`, for example from the existing pipeline, and redeploy the pods
+B: Run `az aks update --attach-acr` again, so the kubelet identity receives a fresh AcrPull role assignment on the registry
+C: Create an image pull secret from the registry admin user and add it to the Deployment, so the pods stop trying anonymous pulls
+D: Enable anonymous pull access on the registry, so the kubelet can fetch the manifest without a token when authorization fails
+K: A
+G: ## Reading ImagePullBackOff events
+`kubectl describe pod` shows the pull error in Events. Learn's troubleshooting table maps signatures to causes:
+- `401 Unauthorized`, `no basic auth credentials`: authorization (Cause 1a).
+- **`no match for platform in manifest`**, `exec format error`: **image and node architecture mismatch** (Cause 1b).
+- `not found`: wrong registry, repository or tag.
+- `manifest not found` after a tag reuse: stale digest.
+## Why a 401 appears
+Learn: a 401 can appear "even when the AKS cluster identity is authorized" when the image doesn't match the node architecture (ARM64 vs AMD64). The platform error comes first in the message; the 401 is a side effect.
+## Fix
+Push images that match the node architecture, or push **multi-architecture** images (ARM64 + AMD64). Older pipeline-built tags pulling fine confirms the identity is authorized.
+W: AMD64 or multi-arch image: the manifest lacks an AMD64 entry, so only an image built for the nodes' architecture can be pulled.
+X: B=Reattach ACR: older tags pull fine, which shows the kubelet identity already has pull rights; a new role assignment doesn't add a platform to the manifest.
+C=Admin user pull secret: authentication isn't the root cause, and the admin account has full registry permissions, so Learn says to enable it only when necessary.
+D=Anonymous pull: it opens the registry to everyone and still can't supply an AMD64 image that doesn't exist.
+T: "no match for platform in manifest" means the image architecture doesn't match the AKS nodes; push an AMD64 or multi-arch image.
+V: Azure Kubernetes Service (AKS), Azure Container Registry
+
+@ AI-200 D1 T1.2 applied troubleshooting
+S: A team redeploys an AKS service by pushing new code to `myacr.azurecr.io/chat:v1` and running `kubectl apply` with an unchanged manifest that sets no `imagePullPolicy`. Some pods run stale code and others fail with "manifest not found". Which TWO changes prevent this? (Select TWO)
+A: Tag each build uniquely, such as the commit SHA, and reference it
+B: Set `imagePullPolicy: Always` on containers that keep a mutable tag
+C: Run `kubectl apply` twice so that every node refreshes its cache
+D: Enable geo-replication so every region holds the newest `v1` image
+E: Increase the Deployment replicas so new pods replace the stale ones
+K: A,B
+G: ## Mutable tags and node caches
+When a mutable tag such as `latest` or `v1` is overwritten, nodes that already pulled it may still hold the **old digest**. Learn's "Cause 9: tag reuse causes stale digest on node" lists the effects:
+- `manifest not found` because the old digest no longer exists in the registry.
+- `401 Unauthorized` for a digest that was garbage-collected.
+- No error, but **stale code**, because `imagePullPolicy: IfNotPresent` sees the tag as cached.
+With no `imagePullPolicy` set, Kubernetes uses `IfNotPresent` for a tag like `v1` (only `:latest` or no tag defaults to `Always`).
+## Also: unchanged manifests don't roll
+`kubectl apply` with an identical manifest changes nothing in the pod template, so no rollout starts.
+## Learn's two solutions
+1. **Immutable (unique) tags** such as the commit SHA or build ID; each deploy changes the manifest and pulls exactly the intended image.
+2. **`imagePullPolicy: Always`** for tags you must reuse, so the kubelet checks the registry for the current digest.
+W: A=Unique tags: each deploy references a new tag, which changes the pod template and removes any doubt about which digest a node should run.
+B=imagePullPolicy Always: the kubelet resolves the tag against the registry on every pod start instead of trusting its cached digest.
+X: C=Apply twice: an identical manifest produces no change either time, so no pods are replaced and caches aren't touched.
+D=Geo-replication: it copies images to other regions; the problem is node-local cache of an old digest, not registry location.
+E=More replicas: new pods on nodes with the cached tag still start the stale image under IfNotPresent.
+T: Avoid reusing tags on AKS; if you must, set imagePullPolicy Always.
+V: Azure Kubernetes Service (AKS), Azure Container Registry
+
+@ AI-200 D1 T1.2 applied troubleshooting
+S: An AKS pod running a Python embedding worker shows CrashLoopBackOff. `kubectl logs` returns nothing useful because the new container has barely started. Which TWO commands best show why the container keeps exiting? (Select TWO)
+A: `kubectl describe pod <pod>` to read events, last state and exit code
+B: `kubectl logs <pod> --previous` to read the crashed container's output
+C: `kubectl get svc` to confirm the Service still lists the pod's port
+D: `kubectl top nodes` to compare the node CPU use across the cluster
+E: `kubectl get pods -A` to list the pods running in every namespace
+K: A,B
+G: ## CrashLoopBackOff
+The container fails or exits, the kubelet restarts it, and back-off delays grow. Learn's causes include application failures, wrong environment variables, missing ConfigMaps or Secrets, resource limits, failed init containers, probe failures and invalid commands.
+## Where the evidence is
+- `kubectl describe pod <pod>`: **Events**, the container's **Last State** (`Terminated`, reason such as `OOMKilled` or `Error`) and **Exit Code**, plus restart count.
+- `kubectl logs <pod> --previous`: stdout/stderr of the **previous**, crashed container instance (add `-c <container>` in multi-container pods). Plain `kubectl logs` shows the current instance, which may have just started.
+- `kubectl get pod <pod> --output=yaml` also shows the termination message.
+W: A=Describe pod: events plus last state and exit code tell whether the container was OOM-killed, failed a probe or exited with an error.
+B=Logs --previous: it prints the output of the instance that crashed, where the Python traceback actually is.
+X: C=Get services: Service endpoints matter for traffic, not for why a container exits.
+D=Top nodes: node-level CPU use doesn't explain a single container's exit and needs no crash data.
+E=Get pods -A: it confirms the CrashLoopBackOff status you already know but shows no cause.
+T: For CrashLoopBackOff, read `kubectl describe pod` and `kubectl logs --previous`.
+V: Azure Kubernetes Service (AKS)
+
+@ AI-200 D1 T1.2 advanced troubleshooting
+S: On AKS, the `rag-api` pods are Running and Ready. From a test pod, `curl` to a pod IP on port 8080 returns 200, but `curl` to the ClusterIP Service `rag-api` times out. `kubectl describe svc rag-api` shows `Selector: app=rag-api` and `Endpoints: <none>`, and the Deployment's pod template uses the label `app: ragapi`. What should the developer fix?
+A: Make the Service selector and the pod template labels match, for example both `app: rag-api`, and reapply the manifests
+B: Change the Service type from ClusterIP to LoadBalancer, so Azure creates endpoints for the pods behind a frontend IP
+C: Add a readiness probe on port 8080, so the pods are added to the Service endpoints once they report ready
+D: Bind the Python app to 0.0.0.0 instead of 127.0.0.1, so the Service can forward traffic to the pod IP on 8080
+K: A
+G: ## Inside-out troubleshooting on AKS
+Learn's connectivity guide checks one hop at a time: pod -> Service -> load balancer or ingress -> client.
+1. Pod: `kubectl get pods`, `kubectl describe pod`, `kubectl logs`; then `curl` the pod IP from a test pod (`kubectl run -it --rm aks-ssh --image=...`).
+2. Service: `kubectl describe svc` and `kubectl get endpoints`. The pod IP must appear under **Endpoints**.
+## Endpoints: <none>
+Learn's first cause for "pod reachable by IP but not through the Service": **the Service has no endpoints** because its `selector` doesn't match the pod labels. Other causes: `targetPort` mismatch, unready pods, network policies, kube-proxy.
+## Applied here
+The pod answers on its IP, so the app is fine; `Endpoints: <none>` plus `app=rag-api` vs `app: ragapi` is a label mismatch.
+W: Matching selector and labels: once the selector matches the pod labels, the Service gets endpoints and forwards traffic to the pods.
+X: B=LoadBalancer type: a LoadBalancer Service uses the same selector, so it would also have no endpoints behind its frontend.
+C=Readiness probe: the pods are already Ready; readiness can't add pods whose labels the selector doesn't match.
+D=Bind to 0.0.0.0: the direct `curl` to the pod IP already succeeds, so the app is listening on the pod's address.
+T: A Service with `Endpoints: <none>` while pods are Ready means its selector doesn't match the pod labels.
+V: Azure Kubernetes Service (AKS)
+
+@ AI-200 D1 T1.2 advanced use-case
+S: A Python service on AKS uses `DefaultAzureCredential` to read embeddings from Azure Cosmos DB. The cluster has the OIDC issuer and Microsoft Entra Workload ID enabled, and a user-assigned identity has a federated credential for the service account `ingest-sa` in namespace `rag`. Pods get no `AZURE_FEDERATED_TOKEN_FILE` variable. Which TWO manifest settings are required? (Select TWO)
+A: The label `azure.workload.identity/use: "true"` in the Deployment's pod template metadata, so the webhook mutates the pods
+B: `serviceAccountName: ingest-sa` in the pod spec, with the service account annotated with the identity's client ID
+C: An environment variable that hard-codes `/var/run/secrets/azure/tokens/azure-identity-token` as the token file path
+D: An `imagePullSecrets` entry with the registry credentials, so the pod can exchange its token for a Microsoft Entra token
+E: An `AZURE_CLIENT_SECRET` environment variable from a Kubernetes Secret, so `DefaultAzureCredential` finds a credential
+K: A,B
+G: ## How Workload ID reaches a pod
+A mutating admission webhook injects, into selected pods, a **projected service account token** volume and environment variables such as `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_FEDERATED_TOKEN_FILE`. Azure Identity (`DefaultAzureCredential`, `WorkloadIdentityCredential`) reads them and exchanges the token for a Microsoft Entra token through the federated identity credential.
+## What selects the pod
+- **Pod label** `azure.workload.identity/use: "true"` in the pod template: Learn marks it **required**; only labeled pods are mutated.
+- **Service account**: the pod runs as `ingest-sa` (the subject in the federated credential), annotated with `azure.workload.identity/client-id: <client-id>` of the user-assigned identity. After changing service account annotations, restart the pods.
+## Don't
+Learn: read the path from `AZURE_FEDERATED_TOKEN_FILE`; don't hard-code `/var/run/secrets/azure/tokens/...` in images or manifests.
+W: A=Pod template label: without `azure.workload.identity/use: "true"` the webhook skips the pod, so no token file or variables are injected.
+B=Service account with client ID: the federated credential trusts only `ingest-sa` in `rag`, and its annotation tells the webhook which identity's client ID to inject.
+X: C=Hard-coded token path: Learn says not to hard-code the mount path, and the file doesn't exist unless the webhook mutates the pod.
+D=imagePullSecrets: pull secrets authenticate image pulls to a registry; they play no part in workload identity token exchange.
+E=Client secret: it swaps workload identity for a stored secret, the very thing federated credentials are meant to remove.
+T: Workload ID needs the pod label `azure.workload.identity/use: "true"` and a pod running as the federated, client-ID-annotated service account.
+V: Azure Kubernetes Service (AKS), Microsoft Entra ID, Azure Cosmos DB
+
+@ AI-200 D1 T1.2 advanced tradeoff
+S: A GPU embedding service on AKS runs as a Deployment with 4 replicas on a node pool that has no spare GPU capacity, so the cluster can't schedule a fifth pod. Each update must keep at least 3 replicas serving at all times and must not wait for new nodes. Which rolling update strategy should the Deployment use?
+A: `type: RollingUpdate` with `maxSurge: 0` and `maxUnavailable: 1`, replacing one pod at a time in place
+B: `type: RollingUpdate` with `maxSurge: 1` and `maxUnavailable: 0`, adding a new pod before removing any old pod
+C: `type: RollingUpdate` with `maxSurge: 25%` and `maxUnavailable: 50%`, replacing two pods at a time to finish faster
+D: `type: Recreate`, which stops all four old pods first and then starts four new pods on the freed GPU capacity
+K: A
+G: ## Rolling update knobs
+- **`maxSurge`**: how many **extra** pods above `replicas` may exist during the update. Extra pods need extra capacity.
+- **`maxUnavailable`**: how many pods may be unavailable at once. Learn: with 4 replicas and `maxUnavailable: 1`, at least three stay available; this setting suits apps that require **specialized compute**.
+## Working out the constraints
+- No spare GPU capacity -> any surge pod stays Pending -> `maxSurge: 0`.
+- At least 3 of 4 serving -> `maxUnavailable: 1`.
+```
+strategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxSurge: 0
+    maxUnavailable: 1
+```
+Kubernetes stops one old pod, starts its replacement on the freed GPU, waits for it to be ready, then continues.
+W: maxSurge 0, maxUnavailable 1: no extra GPU is ever needed, and at most one of four replicas is down, so three keep serving.
+X: B=maxSurge 1, maxUnavailable 0: the surge pod needs a fifth GPU slot that doesn't exist, so it stays Pending and the rollout stalls.
+C=maxUnavailable 50%: two pods can be down together, leaving only two serving, below the required three.
+D=Recreate: all four pods stop before new ones start, so the service has zero replicas during the update.
+T: When a node pool has no headroom, roll with maxSurge 0 and size maxUnavailable to the minimum serving count.
+V: Azure Kubernetes Service (AKS)
+
+@ AI-200 D1 T1.2 advanced troubleshooting
+S: A new Flask container on AKS is Running with no restarts, and its logs show "Running on http://127.0.0.1:5000". From a test pod started with `kubectl run`, `curl -v` to the pod IP on port 5000 reports "Connection refused". The Service and its endpoints look correct. What is the most likely fix?
+A: Configure the app to listen on 0.0.0.0:5000, so it accepts connections on the pod's own network interface
+B: Add a NetworkPolicy that allows ingress on port 5000 from the test pod's namespace to the Flask pod's labels
+C: Change the Service `targetPort` from 5000 to 80, so traffic reaches the port that Kubernetes opens on each pod
+D: Add a readiness probe on port 5000, so the pod is marked ready before the Service forwards any connections to it
+K: A
+G: ## Step 1 of inside-out troubleshooting
+Learn starts at the pod: is it running, and does the app answer on the **pod IP** from a test pod (`kubectl run -it --rm aks-ssh --image=mcr.microsoft.com/aks/fundamental/base-ubuntu:v0.0.11`, then `curl -v -m 5 http://<pod-ip>:<port>`).
+## Reading curl -v
+- `Connected to <ip> port <port>`: TCP works; look at the application layer.
+- `Connection refused` or `Connection timed out`: a network or TCP-level problem.
+## First cause on Learn's list
+"The application isn't listening correctly. It's bound to `localhost` (`127.0.0.1`) instead of `0.0.0.0`, or it's using a different port." A loopback-bound server only accepts connections from inside its own container.
+Other causes: an unhealthy pod, a NetworkPolicy, broken cross-node routes, NSG/UDR. A NetworkPolicy drop usually shows as a timeout, not an immediate refusal.
+W: Listen on 0.0.0.0: the log shows a loopback binding, so the server refuses connections on the pod IP until it binds to all interfaces.
+X: B=NetworkPolicy: policies block traffic silently (timeouts); an immediate refusal from a loopback-bound app isn't a policy issue.
+C=targetPort 80: nothing listens on 80, and the direct pod-IP test fails before any Service is involved.
+D=Readiness probe: readiness only adds or removes the pod from Service endpoints; the direct pod-IP connection would still be refused.
+T: A pod that's Running but refuses connections on its IP is often bound to 127.0.0.1; bind to 0.0.0.0.
+V: Azure Kubernetes Service (AKS)
+
+@ AI-200 D1 T1.2 applied troubleshooting
+S: A developer deploys a new revision of a Container Apps API with an image tag that doesn't exist. The revision never starts, and the Console log stream shows no output at all. Where should she look to see why the revision failed?
+A: The System log stream, with `az containerapp logs show --type system`
+B: The Console log stream filtered to the replica of the old revision
+C: The HTTP logs, which Container Apps sends to Log Analytics by default
+D: The container console, opened with `az containerapp exec` on the revision
+K: A
+G: ## Container Apps log categories
+- **Console logs**: `stdout`/`stderr` of your containers (and Dapr sidecars). A container that never starts writes none.
+- **System logs**: generated by the Container Apps service for service-level events: creating revisions, mounting volumes, binding domains, setting traffic weights and **`Error provisioning revision <name>. ErrorCode: [ErrImagePull]|[Timeout]|[ContainerCrashing]`**.
+- **HTTP logs**: ingress-layer logs, **opt-in** through diagnostic settings, disabled by default.
+## Streaming
+`az containerapp logs show -n api -g rg --type system --follow` (the default `--type` is `console`); `az containerapp env logs show` streams the environment's system logs. In the portal: Monitoring > Log stream, then Console or System.
+W: System log stream: provisioning errors such as ErrImagePull are system events, so the system stream shows why the revision failed.
+X: B=Old revision's console: the old revision's output says nothing about the new revision's failed image pull.
+C=HTTP logs: they record ingress requests, are disabled by default, and a revision that never starts serves no requests.
+D=Exec into the container: there is no running container to connect to when the image can't be pulled.
+T: When a Container Apps revision fails before the container starts, read the system logs, not the console logs.
+V: Azure Container Apps
+
+@ AI-200 D1 T1.2 applied use-case
+S: A container app runs an API container and a cache sidecar in one replica. Calls to a private Cosmos DB endpoint fail, and the developer wants to run `nslookup` inside the API container of a specific replica. Which command should she use?
+A: `az containerapp exec` with `--revision`, `--replica` and `--container` set
+B: `az containerapp logs show` with `--type console`, `--replica` and `--follow`
+C: `az containerapp replica list` with a query that returns each container name
+D: `az containerapp revision restart` for the revision that runs that replica
+K: A
+G: ## Container console
+To troubleshoot from **inside** a running container, connect to its console:
+- Portal: Monitoring > **Console**, pick revision, replica and container, then `bash`, `sh` or a custom executable present in the image.
+- CLI: `az containerapp exec -n api -g rg --revision <rev> --replica <replica> --container <container>`; exit with Ctrl-D.
+For apps with several revisions, replicas or containers, get names with `az containerapp revision list` and `az containerapp replica list --revision <rev> --query "[].{Containers:properties.containers[].name, Name:name}"`.
+For distroless images, Learn notes a platform **debug console**.
+## Applied here
+DNS resolution of the private endpoint must be tested from the API container's own network context, so exec into that container and run `nslookup`.
+W: az containerapp exec with targets: it opens a shell in the chosen replica's API container, where `nslookup` shows what the app actually resolves.
+X: B=Console log stream: it shows the app's output but can't run commands inside the container.
+C=Replica list: it only returns replica and container names needed for exec; it runs nothing inside them.
+D=Revision restart: restarting replaces the replicas and runs no diagnostic command.
+T: Use `az containerapp exec` (with revision, replica and container) to run commands inside a Container Apps container.
+V: Azure Container Apps, Azure Cosmos DB
+
+@ AI-200 D1 T1.2 expert troubleshooting
+S: A RAG API on AKS is exposed through a Service of type LoadBalancer with a public IP. After a platform change, clients on the internet time out. The developer runs Learn's inside-out checks: the pods are Running and Ready, `curl` from a test pod to a pod IP and to the ClusterIP returns 200, and `kubectl describe svc` lists the correct endpoints and an external IP. The node subnet's NSG allows the service port from the internet, and load balancer health probes report the nodes healthy. The change log shows that the network team associated a route table with a `0.0.0.0/0` route to an Azure Firewall with the node subnet yesterday. What should be done to restore access?
+A: Make the path symmetric, for example by routing inbound traffic through the firewall with a DNAT rule to the load balancer frontend
+B: Change the Service selector to match the pod template labels, because external clients reach pods only through matching endpoints
+C: Change the Service type to NodePort and give clients a node's IP address and port, so traffic bypasses the Azure load balancer
+D: Configure the app to listen on 0.0.0.0, so the load balancer's health probe and client traffic can reach the pod network interface
+K: A
+G: ## Inside-out on AKS
+Request path: client -> DNS -> load balancer IP -> nodes -> pods. Learn checks each hop from the inside:
+1. Pod IP from a test pod: works here.
+2. ClusterIP and endpoints: work here.
+3. LoadBalancer IP from outside: fails. Learn's causes at this hop: an **NSG** blocking the service port, failing **load balancer health probes**, or a **UDR that breaks the return path**.
+## The hidden detail
+NSG and health probes are already ruled out. The new route table sends `0.0.0.0/0` from the node subnet to a firewall. Inbound packets arrive through the public load balancer, but replies leave through the firewall: **asymmetric routing**, which resets or times out external connections.
+## Learn's mitigation
+Route inbound traffic through the same appliance so the path is symmetric, for example a **DNAT** rule on the firewall that translates its public IP to the load balancer's frontend IP (internal load balancer designs use the same idea).
+W: Symmetric path through the firewall: with inbound traffic entering via the firewall's DNAT rule, replies return the same way and connections complete.
+X: B=Selector fix: `kubectl describe svc` already lists the correct endpoints, and the ClusterIP works, so labels aren't the problem.
+C=NodePort: replies from the nodes would still follow the forced-tunnel route, and exposing node IPs bypasses the load balancer design without fixing routing.
+D=Bind to 0.0.0.0: the pod already answers on its IP from a test pod, so the app's listening address is fine.
+T: If pod and ClusterIP checks pass but the public LoadBalancer IP times out after a 0.0.0.0/0 UDR, fix asymmetric routing.
+V: Azure Kubernetes Service (AKS), Azure Firewall, Azure Load Balancer
+
+@ AI-200 D1 T1.2 expert tradeoff
+S: An answer-generation API in Azure Container Apps runs in multiple revision mode. Revision `blue` (label `blue`) serves production and reads the model endpoint key from the Container Apps secret `llm-key` through the environment variable `LLM_KEY`. The new build `green` must call a different model deployment with a different key, be tested at its label URL, and later take all traffic; until then blue must keep the old key, including after any replica restart or scale-out. Keys may not appear as plain environment variable values. The team wants no second app or environment. How should they give green its key?
+A: Add a new secret `llm-key-green` and deploy green with `LLM_KEY` referencing it, leaving blue's reference to `llm-key` unchanged
+B: Update the value of `llm-key` to the new key and deploy green with the same reference, since blue keeps the value it started with
+C: Deploy green with `LLM_KEY` set as a plain environment variable that holds the new key, since revision templates are immutable
+D: Deploy green into a second container app that has its own `llm-key` secret, and route traffic with an external load balancer
+K: A
+G: ## Secrets are per app, references are per revision
+- **Secrets** are application-scoped: every revision of the app sees the same secret set and values.
+- **Environment variables**, and which secret they reference, are part of the **revision template**: each revision keeps its own references.
+## The hidden constraint
+"Blue must keep the old key, **including after any replica restart or scale-out**." If `llm-key` changes, blue keeps the old value only until its replicas restart or new replicas start; Learn says revisions must be restarted to see new secret values, and any new replica reads the current value. So changing the shared value eventually hands the new key to blue.
+## The pattern
+1. Add `llm-key-green` (an application-scope change, no new revision).
+2. Deploy green with `LLM_KEY=secretref:llm-key-green` and label it `green`.
+3. Test at the label URL, then shift label weights. Later, remove `llm-key` after no active revision references it (Learn: deploy a revision without the reference and deactivate the old ones before deleting a secret).
+W: Separate secret per key: green references its own secret while blue's template still points at `llm-key`, so restarts and scale-outs of blue keep the old key.
+X: B=Update the shared secret: secrets are app-wide, so any blue restart or new replica would pick up the new key, breaking the requirement.
+C=Plain environment variable: it isolates the key per revision, but it puts the key in plain text in the template, which is forbidden.
+D=Second container app: it isolates the secrets but adds an app and a load balancer, which the team ruled out, and loses label-based testing.
+T: To give revisions different secret values, create separate secrets and reference them from each revision; secret values are shared app-wide.
+V: Azure Container Apps
