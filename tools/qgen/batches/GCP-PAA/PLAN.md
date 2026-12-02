@@ -1,0 +1,31 @@
+# GCP-PAA batch plan (topics owned per batch)
+Exam: Professional Agentic Architect, guide read 2026-12-02 (multiple-choice part only; the hands-on labs are out of scope).
+Target 275 = 5 full exams of 55 (`qgen plan GCP-PAA`): D1 36, D2 47, D3 91, D4 60, D5 41. Rules, names, launch stages and the
+sources gap: `tools/qgen/GCP.md` (GCP-PAA section). Read it first: Preview features (Skill Registry, A2A on Agent Runtime, Agent
+Gateway for GKE/Cloud Run/cross-cloud, semantic governance policies, Agent Retrieval MCP server, ...) are never keyed.
+Before writing, grep published GCP-GAIL, GCP-PCA (T2.4, T2.5) and GCP-PSE (T3.3) questions on the same product and use new scenarios.
+Shared hot spots belong to ONE batch only; others may use them as distractors.
+
+Per batch (aim): 4-5 "(Select TWO)" (15-20% overall, ~48); difficulty about half `applied`, half `advanced`, plus 2 `expert`
+(20 overall, `batches/DEA-C01/PLAN.md` expert tier rules); at least 4 exam-tier `advanced` questions (stem >= 55 words, options
+>= 13 words; 40+ overall, as in `batches/HARD-LAYERS.md`). Scenario types spread over use-case, tradeoff, comparison,
+troubleshooting (D4 heavy), definition (few). Professional depth: design choice and trade-off, no console clicks or flags.
+
+| Batch | Tasks | Count | Owns | Leave to |
+|---|---|---|---|---|
+| b01 | T1.1 (18), T1.2 (10) | 28 | T1.1: state-based conversations in CX Agent Studio (flows, pages, transition routes, event handlers) vs instruction-driven agents; Gemini Enterprise Workflow Builder workflows and chat agents, flow-control steps, connecting MCP servers, publishing/sharing; system instructions and in-console prompt templates (few-shot, chain-of-thought). T1.2: connecting Gemini Enterprise to enterprise data (data stores, connectors, identity and access to sources), Agent Search for grounding | multimodal (b02), HITL steps (b10) |
+| b02 | T1.2 (8), T2.1 (19) | 27 | T1.2: ingesting and processing unstructured multimodal data (video, audio, images) into the agentic workflow (Cloud Storage, Gemini multimodal input, Agent Search). T2.1: configuring coding agents with MCP servers and tool access, coding agents in secure sandboxes (GKE, Cloud Workstations, Antigravity), refactoring and runtime optimization | patching (b03), Antigravity customization (b03) |
+| b03 | T2.1 (7), T2.2 (21) | 28 | T2.1: patching application-layer vulnerabilities with coding agents and reviewing their changes. T2.2: skills, plugins, extensions, hooks, rules and subagents in Antigravity (only what allowed sources state, see GCP.md sources gap); Agents CLI skills that scaffold, evaluate and deploy ADK agents; Antigravity enterprise gateway (central policy, audit, cost attribution) | Agents CLI inside a custom agent (b05) |
+| b04 | T3.1 (28) | 28 | model selection (LLM vs SLM, self-hosted vs SaaS, OSS vs proprietary; Model Garden, Gemini LLMs, self-hosting on GKE) against cost, security and architecture; building agents with ADK (agents, tools, callbacks, state); Agent Platform Sessions vs Memory Bank (scope, memory generation, profiles, revisions); Memorystore for Redis / Firestore / Cloud SQL as agent state stores | Agents CLI (b05), RAG (b05) |
+| b05 | T3.1 (4), T3.2 (24) | 28 | T3.1: Agents CLI skills and plugins in custom-agent work (4). T3.2: RAG pipeline design (chunking, embedding models, similarity scoring, reranking, hybrid search, metadata filtering), RAG Engine, Vector Search, Agent Retrieval, Agent Search, BigQuery vector search as alternative, freshness and grounding quality | agent permissions and registry tools (b06) |
+| b06 | T3.2 (8), T3.3 (20) | 28 | T3.2: agent permissions (Agent Identity roles for tools, least privilege, agent identity vs service accounts), Agent Registry and Google Cloud MCP servers for prebuilt and custom capabilities (managed databases, APIs, third-party SaaS MCP servers). T3.3: MCP vs A2A (tools vs peer agents, agent cards, delegation), multiagent handoffs and workflows (sequential, parallel, loop, graph; coordinator/sub-agents) | runtime hosting (b07, b08), PAB (b09) |
+| b07 | T3.3 (7), T4.1 (20) | 27 | T3.3: coordinating agents across teams with Agent Registry discovery, Agent Runtime hosting, agent policies (7). T4.1: test sets (golden data, prompts, edge cases, adversarial cases), ADK evaluation tooling (evalset, tool trajectory and response match), Gen AI evaluation service metrics, evaluating response and retrieval quality against a golden dataset | continuous evaluation (b08) |
+| b08 | T4.1 (10), T4.2 (17) | 27 | T4.1: continuous evaluation pipelines on tool execution and success criteria, online evaluation of live traffic, custom autoraters, quality alerts. T4.2: deployment runtime choice (Agent Runtime vs Cloud Run vs GKE) by use case, requirements and cost; scaling, long-running agents, custom containers, regions | troubleshooting (b09) |
+| b09 | T4.2 (13), T5.1 (14) | 27 | T4.2: troubleshooting drift, tool invocation latency, reasoning loops and system failures; monitoring and optimizing for performance, reliability and cost with Cloud Trace and Cloud Logging (logic errors, latency bottlenecks, hallucinations). T5.1: authentication and secure tool execution (OAuth 2.0 for agent-to-tool API calls, acting as itself vs on behalf of a user), Principal Access Boundary policies with Agent Identity | gateway, registry governance (b10) |
+| b10 | T5.1 (8), T5.2 (19) | 27 | T5.1: Agent Gateway to monitor traffic and track agents, governance and policy enforcement with Agent Registry and Model Armor. T5.2: safety frameworks and guardrails (Agent Gateway, Model Armor, human-in-the-loop incl. Workflow Builder HITL steps), Sensitive Data Protection, secure data access and identity propagation (Agent Gateway, Agent Registry) | covered in b09 (OAuth, PAB) |
+
+Totals: D1 36 (b01 28, b02 8); D2 47 (b02 19, b03 28); D3 91 (b04 28, b05 28, b06 28, b07 7); D4 60 (b07 20, b08 27, b09 13);
+D5 41 (b09 14, b10 27). Tasks: T1.1 18, T1.2 18, T2.1 26, T2.2 21, T3.1 32, T3.2 32, T3.3 27, T4.1 30, T4.2 30, T5.1 22, T5.2 19.
+
+Waves (about 4 writers at a time): b01, b04, b07, b10; then b02, b05, b08; then b03, b06, b09 (b03 last: it depends most on the
+sources gap in GCP.md, so the owner can decide on the extra hosts first).

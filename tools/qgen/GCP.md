@@ -49,6 +49,84 @@ Writing rules (in addition to the shared ones below):
 - Overlap: GCP-ACE (hands-on) and GCP-CDL / GCP-GAIL share product facts; read their published questions first, test the
   architect's choice (which design and why), not the console step.
 
+### GCP-PAA Professional Agentic Architect (added 2026-12-02, owner approved)
+Sources: https://cloud.google.com/learn/certification/agentic-architect/ and the exam guide
+https://services.google.com/fh/files/misc/professional_agentic_architect_exam_guide_english.pdf (both read 2026-12-02); product
+facts on docs.cloud.google.com only. Batch plan: `batches/GCP-PAA/PLAN.md`.
+
+| Item | Value |
+|---|---|
+| Length | 2 hours |
+| Questions | "50-60 multiple choice questions" (page). This bank assumes 55 (mock length only) and uses about 15-20% "(Select TWO)" like the other Google banks |
+| Pass mark | Not published. `passMarkUnpublished: true` |
+| Fee, languages, delivery | $200; English, Japanese; online- or onsite-proctored (Pearson) |
+| Two parts | Part 1 proctored multiple-choice exam; part 2 (after a pass) "PAA hands-on labs in Google Skills" via CM Connect. This bank covers part 1 only |
+| Sections | D1 building agents using low-code tools ~13%, D2 using coding agents for application development ~17%, D3 developing custom agents ~33%, D4 evaluating and deploying agentic workflows ~22%, D5 securing and governing agentic workflows ~15% |
+| Tasks | 11: 1.1-1.2, 2.1-2.2, 3.1-3.3, 4.1-4.2, 5.1-5.2 (`data/exam-tasks.json`) |
+| Prerequisites | None; 3+ years building, testing, deploying and managing cloud solutions incl. 1+ year building agentic solutions on Google Cloud. Validity 1 year (not 2) |
+
+Names (use the guide's in stems and options; checked against docs.cloud.google.com 2026-12-02):
+- Guide's in-scope tool list: Agent Development Kit (ADK), Agent Gateway, Agent Identity, Agent Registry, Agent Retrieval and Vector
+  Search, Agent Runtime (formerly Agent Engine), Agent Search (formerly Vertex AI Search), agentic protocols (Agent2Agent [A2A], MCP),
+  Agents CLI in Agent Platform, Antigravity (CLI, SDK, App), BigQuery, Cloud Run, Cloud SQL, Cloud Storage, Firestore, Gemini
+  Enterprise, Gemini LLMs, Gen AI evaluation service, Google Cloud Observability (Cloud Logging and Cloud Trace), GKE, Memorystore for
+  Redis, Model Armor, Model Context Protocol (MCP) servers, Model Garden, RAG Engine, Sensitive Data Protection, Skill Registry,
+  Workflow Builder (formerly Agent Designer). The bullets also name Gemini Enterprise Workflow Builder, Customer Experience Agent Studio
+  (CX Agent Studio), Agent Platform Memory Bank, "managed sessions" (docs: Agent Platform Sessions), Agent Platform Gen AI evaluation
+  service, ADK evaluation tooling (evalset), custom autoraters, Google Cloud MCP servers, Principal Access Boundary (PAB),
+  human-in-the-loop (HITL), Cloud Workstations, "Claude Code on Google Cloud".
+- Docs names that differ: Agent Retrieval is "formerly Vector Search 2.0" (Vector Search 1.0 stays "Vector Search"); the docs rename
+  table lists "Gen AI evaluation service on Vertex AI -> Gen AI evals" while the overview page is still titled "Gen AI evaluation
+  service"; keep the guide's name. Never write Vertex AI, Agent Builder, Agent Engine, Agentspace or Dialogflow CX in options (G: may
+  say "Agent Runtime (formerly Agent Engine)" once).
+- Not in the guide: Agent Garden (Preview), Agent Studio, Managed Agents API (Preview), CodeMender (Preview). Distractors only, never keys.
+- Agent Platform overview (docs) groups the platform as Build / Scale / Govern / Optimize; Agent Gateway "together with Model Armor"
+  enforces runtime policies; Agent Registry catalogs agents, tools and MCP servers; Agent Identity is "a fully managed, unique identity
+  for each agent" (SPIFFE-based, x509 certificate); Agent Gateway checks Agent Registry destinations and IAM Unified Access Policies
+  ("all connections are blocked unless an explicit IAM policy grants access").
+
+Launch stages (docs.cloud.google.com page banners, nav labels and Agent Platform release notes, checked 2026-12-02). GA, may be keyed:
+Agent Runtime, Agent Platform Sessions, Memory Bank (incl. memory profiles, IngestEvents), Agent Identity (GA at the platform launch),
+Agent Registry (agents and MCP servers), Agent Gateway for Agent Runtime and Gemini Enterprise (GA 2026-06-18) incl. Model Armor on a
+gateway, IAM Unified Access Policies (GA 2026-08-31), RAG Engine (GA; some regions allowlist), Vector Search, Agent Retrieval
+(overview has no banner), Gen AI evaluation service and agent evaluation (no banner), Google Cloud MCP servers overview, Model Armor,
+Principal Access Boundary policies (cover agent identities), Workflow Builder and CX Agent Studio overviews (no banner).
+Preview or Limited Preview, keep out of keys (a G: line may name the stage when a distractor depends on it):
+- Skill Registry (whole product, "public preview"); Agent Registry standalone skills / "Register skills"; "Governing Agent Skills".
+- A2A hosting and registration: "Create an Agent2Agent agent" and "Use an A2A agent" on Agent Runtime, "Register and manage A2A agents"
+  in Gemini Enterprise. The A2A protocol itself (agent cards, task delegation between agents) is fair to key; the managed A2A
+  features are not.
+- Agent Gateway for GKE (Preview 2026-11-12), for Cloud Run (Limited Preview), for cross-cloud (Limited Preview); Cloud Trace
+  integration with Agent Gateway (Preview); token management policies and extension bindings ("coming soon").
+- Semantic governance policies (Preview) and their metrics; Agent Anomaly Detection; Monitor content security.
+- Agent Identity API `agentidentity.googleapis.com` (Preview, replaces IAM Connectors API), "Create and deploy an agent with Agent CLI and
+  Agent Identity" (Preview), agent access to sandboxes; auth manager 3-legged OAuth / API key (`iam/docs/auth-with-3lo`) and
+  "Authenticate MCP servers with 3LO" (Preview). Key OAuth 2.0 as the pattern, not these preview features.
+- Agent Retrieval remote MCP server, SearchDocuments API, RAG Engine with Vector Search 2.0, RAG metadata search, Feature Store with
+  RAG, RAG in Live API, Vector Search import from BigQuery.
+- Agent Runtime revisions and traffic management, LlamaIndex template; Example Store; feedback service; Agent Garden; Managed Agents
+  API; CodeMender; Gemini Enterprise connectors for Knowledge Catalog, Google Groups and Notebook; CX Agent Studio Google Maps tools.
+- Model names and versions (any `-preview` model), prices, quotas and limits (e.g. 5,000 registry resources per gateway) never keyed.
+
+Sources gap (2026-12-02): Antigravity skills/plugins/hooks/rules/subagents (guide 2.2), Agents CLI "agent vs human mode" (3.1), ADK
+internals and evalset files (adk.dev / google.github.io/adk-docs), the A2A and MCP specifications (a2a-protocol.org,
+modelcontextprotocol.io) are documented outside docs.cloud.google.com, and those hosts are blocked by the network policy here.
+Until the owner allows them, write those questions only from what docs.cloud.google.com states (Agents CLI quickstart: setup with
+`uvx`, the `google-agents-cli-*` skills for scaffold, ADK code, eval and deploy; AI developer tools overview: Antigravity app, CLI and
+IDE extensions, enterprise gateway) and keep to concepts, not file names or flags.
+
+Writing rules (in addition to the shared ones below):
+- Professional depth: the architect's design choice and its trade-off (reliability, latency, cost, security, scalability, effort),
+  not console clicks, CLI flags or SDK signatures. Short ADK code fragments only when the docs show the same construct.
+- Every question names a concrete scenario (team, data, agents, tools) and the requirement that decides; agent behaviour claims
+  (memory, sessions, retrieval, evaluation metrics) must match the docs page cited in `# src:`.
+- Overlap: GCP-GAIL (business view of Agent Platform, Gemini Enterprise, Model Armor), GCP-PCA T2.4/T2.5 and GCP-PSE T3.3 (AI
+  security) already exist: grep them first and test the agent architect's build/evaluate/govern decision instead.
+- Hot spots, one batch each (others use them only as distractors): CX Agent Studio flows/pages/routes b01; multimodal ingestion b02;
+  Antigravity skills/rules/subagents and Agents CLI b03; Sessions and Memory Bank b04; RAG, embeddings, reranking b05; A2A vs MCP
+  and multi-agent patterns b06; golden datasets and evalsets b07; runtime choice (Agent Runtime vs Cloud Run vs GKE) b08; Principal
+  Access Boundary and OAuth 2.0 for tools b09; Agent Gateway, Model Armor and HITL b10.
+
 ### GCP-PDE Professional Data Engineer (added 2026-11-06)
 Sources: https://cloud.google.com/learn/certification/data-engineer (read 2026-11-06) and the exam guide
 https://services.google.com/fh/files/misc/professional_data_engineer_exam_guide_english.pdf; product facts on docs.cloud.google.com only.
@@ -129,6 +207,9 @@ exam page says "As of August 12, the new version of the exam is now live").
 - Google Cloud exams have no codes: this bank uses `GCP-` + an abbreviation. Vendor `gcp`, tab "Google Cloud".
 - `GCP-ACE` (Associate Cloud Engineer), level `associate`; tasks T1.1-T4.2 are the guide's 12 numbered sections
   (1.1, 1.2, 2.1-2.4, 3.1-3.4, 4.1, 4.2), recorded in `tools/qgen/tasks.json` (Korean) and `data/exam-tasks.json`.
+
+- `GCP-PAA` (Professional Agentic Architect), level `professional`; tasks T1.1-T5.2 are the guide's 11 numbered sections (1.1, 1.2,
+  2.1, 2.2, 3.1-3.3, 4.1, 4.2, 5.1, 5.2), in `tools/qgen/tasks.json` (Korean) and `data/exam-tasks.json`.
 
 - `GCP-GAIL` (Generative AI Leader), level `foundational`; tasks T1.1-T4.3 are the guide's 15 numbered sections (1.1-1.4,
   2.1-2.5, 3.1-3.3, 4.1-4.3), in `tools/qgen/tasks.json` (Korean) and `data/exam-tasks.json`. The guide repeats the
