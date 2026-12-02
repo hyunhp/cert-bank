@@ -1,0 +1,560 @@
+# AI-500 b07: T3.3 observability and monitoring for multi-agent systems (cross-agent trace correlation through Service Bus and MCP, workflow span diagnosis, sampling vs alerting, availability and SLA signals, alert remediation, token chargeback and per-agent quotas in API Management, cost access, loop and tool-call caps, Insights) x15; T3.1 agent/system-scope evaluation (evaluator placement in multi-agent systems, agent version targets, model-target latency and cost, insight-to-evaluation loop, trace and evaluation correlation, hosted Invocations targets, playground evaluation billing, final-output groundedness) x8
+# src: https://learn.microsoft.com/en-us/credentials/certifications/resources/study-guides/ai-500
+# src: https://learn.microsoft.com/en-us/azure/foundry/observability/concepts/trace-agent-concept
+# src: https://learn.microsoft.com/en-us/azure/foundry/observability/how-to/trace-agent-setup
+# src: https://learn.microsoft.com/en-us/azure/foundry/observability/how-to/trace-agent-framework
+# src: https://learn.microsoft.com/en-us/agent-framework/agents/observability
+# src: https://learn.microsoft.com/en-us/agent-framework/workflows/observability
+# src: https://learn.microsoft.com/en-us/agent-framework/agents/tools/function-tools
+# src: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-end-to-end-tracing
+# src: https://learn.microsoft.com/en-us/azure/azure-monitor/app/distributed-trace-data
+# src: https://learn.microsoft.com/en-us/azure/azure-monitor/app/opentelemetry-sampling
+# src: https://learn.microsoft.com/en-us/azure/azure-monitor/app/availability
+# src: https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/action-groups
+# src: https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-types
+# src: https://learn.microsoft.com/en-us/azure/foundry/foundry-models/how-to/monitor-models
+# src: https://learn.microsoft.com/en-us/azure/api-management/genai-gateway-capabilities
+# src: https://learn.microsoft.com/en-us/azure/api-management/llm-emit-token-metric-policy
+# src: https://learn.microsoft.com/en-us/azure/api-management/llm-token-limit-policy
+# src: https://learn.microsoft.com/en-us/azure/foundry/concepts/manage-costs
+# src: https://learn.microsoft.com/en-us/azure/foundry/observability/how-to/agent-insights
+# src: https://learn.microsoft.com/en-us/azure/foundry/observability/how-to/how-to-monitor-agents-dashboard
+# src: https://learn.microsoft.com/en-us/azure/foundry/concepts/observability
+# src: https://learn.microsoft.com/en-us/azure/foundry/concepts/evaluation-evaluators/agent-evaluators
+# src: https://learn.microsoft.com/en-us/azure/foundry/how-to/develop/cloud-evaluation
+# src: https://learn.microsoft.com/en-us/azure/foundry/observability/how-to/cloud-evaluation-targets
+# src: https://learn.microsoft.com/en-us/azure/foundry/observability/how-to/cloud-evaluation-results
+# src: https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/hosted-agents
+# src: https://learn.microsoft.com/en-us/azure/foundry/concepts/general-availability
+
+@ AI-500 D3 T3.3 advanced troubleshooting
+S: A claims orchestrator agent posts work items to an Azure Service Bus queue, and three .NET sub-agent workers pull them in their own receive loop with ServiceBusReceiver. All components export to the same Application Insights resource, yet each worker's spans appear as a separate trace with a new operation ID, so one customer request can't be followed across agents. What should the team change?
+A: Have each worker read the message's Diagnostic-Id property and start its processing operation with that value as parent, or move to a ServiceBusProcessor handler
+B: Give every worker the same cloud role name as the orchestrator, so that Application Insights merges their spans into the orchestrator's operation
+C: Add a claimId attribute to every span and join the separate traces by claim ID and timestamp in a workbook, because queues can't carry trace context
+D: Send each worker's telemetry to its own Application Insights resource, so that the application map links the operations through source and target fields
+K: A
+G: ## How a trace survives a queue hop
+Application Insights groups telemetry into one logical operation through `operation_Id`, which maps to the W3C Trace Context **trace-id**. Each request or dependency has its own `id`, and child items point to it through `operation_ParentId`. Over HTTP the `traceparent` header carries this context. A queue has no HTTP call between producer and consumer, so the context must travel **inside the message**.
+## The Service Bus contract
+Service Bus defines the `Diagnostic-Id` application property for this, in W3C `traceparent` format. The producer's SDK stamps it when it sends. On the consumer side:
+- `ServiceBusProcessor` with a `ProcessMessageAsync` handler is instrumented: message processing is tracked and correlated automatically.
+- A custom receive loop isn't. The worker must read `Diagnostic-Id`, create its processing activity with `SetParentId(diagnosticId)` and start the request operation with that parent.
+## Example
+The orchestrator's send creates dependency `00-4bf9...-a1b2...-01`. The billing worker reads that value from `ApplicationProperties`, starts `Process` with it as parent, and its model and tool spans now share the orchestrator's `operation_Id`, so the transaction view shows the whole claim end to end.
+W: Restore context from Diagnostic-Id: the property carries the producer's W3C trace context, and starting the worker's operation with it as parent puts every sub-agent span into the orchestrator's trace; the processor handler does this automatically.
+X: B=Shared cloud role name: the role name labels a component on the application map; it doesn't change any span's operation ID, and it would also blur which agent did the work.
+C=Join by claim ID and timestamp: a workbook join gives no parent-child causality, and queues can carry trace context; Service Bus defines Diagnostic-Id exactly for this.
+D=Separate Application Insights resources: correlation across resources still needs the same operation ID; request source and dependency target only hint where to look, they don't link traces whose context was lost.
+T: Across a message queue, trace context must ride in the message (Service Bus Diagnostic-Id) and the consumer must start its work as a child of it.
+V: Azure Service Bus, Application Insights, Microsoft Agent Framework
+
+@ AI-500 D3 T3.3 expert troubleshooting
+S: A Python Agent Framework research agent uses a company MCP server that writes its own OpenTelemetry spans to the same Application Insights resource. The agent attaches the server through FoundryChatClient.get_mcp_tool(...). The server's spans arrive, but always as separate traces, never under the agent's execute_tool span. The team needs one end-to-end trace per request. What should it do?
+A: Open the MCP connection from the agent process with MCPStreamableHTTPTool, so that Agent Framework injects traceparent into params._meta of each tools/call
+B: Keep the hosted MCP tool and set ENABLE_SENSITIVE_DATA to true, so that tool call arguments carry the trace ID that the MCP server can read and reuse
+C: Keep the hosted MCP tool and switch the global propagator from W3C Trace Context to B3, because the provider runtime forwards B3 headers to MCP servers
+D: Keep the hosted MCP tool and add the agent's connection string to the MCP server too, so that both sides share one instrumentation key and one operation
+K: A
+G: ## Trace context across the agent-to-MCP boundary
+When an OpenTelemetry span is active, Agent Framework (Python) propagates trace context to MCP servers through the `params._meta` field of `tools/call` requests, using the configured propagator (W3C Trace Context by default, so `traceparent` and `tracestate`). An instrumented MCP server reads it and makes its spans children of the agent's span.
+## Where that injection doesn't happen
+Learn limits the automatic injection to MCP connections **the agent process opens itself**: `MCPStreamableHTTPTool`, `MCPStdioTool` or another client-opened `MCPTool` subclass. It doesn't apply to hosted or provider-managed MCP tools such as `FoundryChatClient.get_mcp_tool(...)` or Foundry hosted-agent toolboxes, because the provider's service runtime sends the `tools/call` message, not the agent process. Learn's advice: if end-to-end tracing to the downstream MCP server is required, use a client-opened MCP transport instead of a hosted connector.
+## Example
+`MCPStreamableHTTPTool(url="https://mcp.contoso.com/mcp")` in the agent's tool list: each call's `_meta` now holds `traceparent: 00-<trace-id>-<span-id>-01`, and the server's spans appear under the agent's `execute_tool` span.
+W: Client-opened MCP transport: only connections the agent process opens get trace context injected into params._meta, so switching from the hosted connector joins the server's spans to the agent's trace.
+X: B=ENABLE_SENSITIVE_DATA: it adds prompts, responses and tool arguments to telemetry; it doesn't propagate trace context and would expose sensitive data in production.
+C=B3 propagator: changing the propagator format doesn't help when Agent Framework never sends the request; with hosted MCP tools the provider runtime issues tools/call.
+D=Shared connection string: both sides already write to the same resource; a shared destination doesn't give spans a common trace ID or a parent.
+T: Agent Framework propagates trace context to MCP servers only over MCP connections that the agent process opens itself, not through hosted MCP connectors.
+V: Microsoft Agent Framework, Model Context Protocol (MCP), Application Insights
+
+@ AI-500 D3 T3.3 advanced troubleshooting
+S: In an Agent Framework workflow, a triage executor should route refund requests to a refunds-agent executor through a conditional edge. Refund requests never reach refunds-agent and no exception is raised. Workflow telemetry is enabled. Which span data identifies the cause most directly?
+A: The edge_group.delivery_status attribute on the edge_group.process span, where dropped condition false shows the condition rejected the message
+B: The gen_ai.tool.definitions attribute on refunds-agent's invoke_agent span, which lists the message types that the executor accepted in each run
+C: refunds-agent's executor.process span nested as a child of triage's message.send span, because the framework nests every target under its sender
+D: The workflow.error span event on the workflow run, because a message that isn't delivered always raises an error event naming the edge condition
+K: A
+G: ## What workflow telemetry records
+Agent Framework workflows emit OpenTelemetry spans beyond the standard GenAI spans: a build span, a run span, `executor.process` for each executor handling a message, `message.send` for each message between executors, and `edge_group.process` for each edge group processing a message.
+## Delivery status on edge groups
+`edge_group.process` spans carry `edge_group.delivered` (boolean) and `edge_group.delivery_status`:
+- `delivered`: the target executor received the message.
+- `dropped type mismatch`: the target executor can't handle the message type.
+- `dropped target mismatch`: the message named a target that doesn't match this edge.
+- `dropped condition false`: the edge's routing condition evaluated to false.
+- `exception`: edge processing threw.
+- `buffered`: the message waits for more messages (fan-in).
+A dropped message isn't an error, so nothing raises. The status attribute is the direct evidence.
+## Linked, not nested
+The target's `executor.process` span is **linked** to the source's `message.send` span, not nested under it, because execution isn't nested. Fan-in edge groups link to several source spans.
+Note: Foundry's own tracing of workflow agents is preview; the spans here come from Agent Framework's OpenTelemetry instrumentation.
+W: edge_group.delivery_status: the edge group span records why each message was or wasn't delivered, and dropped condition false names a rejecting routing condition; dropped type mismatch would point to the message type instead.
+X: B=gen_ai.tool.definitions: that attribute records the tool definitions available to an agent; it says nothing about which workflow messages were routed or dropped.
+C=Nested executor span: target executor spans are linked to the sender's message.send span, not nested under it, and a missing span wouldn't tell why the message wasn't delivered.
+D=workflow.error event: a dropped message is a normal routing outcome, not an error; error events and error.type appear only when something fails.
+T: In Agent Framework workflows, edge_group.delivery_status on edge_group.process spans tells whether a message was delivered, dropped by a condition, a type or target mismatch, or buffered.
+V: Microsoft Agent Framework, OpenTelemetry
+
+@ AI-500 D3 T3.3 advanced troubleshooting
+S: A multi-agent support system exports telemetry through the Microsoft OpenTelemetry Distro for Python with default settings. The SRE team built a log search alert that counts failed invoke_agent spans per five minutes. During a traffic peak the count stayed almost flat while users reported many failures. What should the team change so that failure alerting stays reliable?
+A: Alert on metrics, which aren't sampled, such as a failure counter that the agents emit through their meter, instead of counting spans
+B: Turn on ingestion sampling at 100 percent in Usage and estimated costs, which overrides the distro's sampler so that every span is stored
+C: Lower the alert's evaluation frequency to one minute, so that the rule counts spans before Application Insights merges them at peak load
+D: Set a daily cap on the Application Insights resource, so that ingestion stays below the throttling point that drops spans at peak traffic
+K: A
+G: ## Default sampling in the distro
+The Microsoft OpenTelemetry Distro for .NET, Node.js and Python defaults to **rate-limited sampling at five traces per second** for Azure Monitor export. At a peak of hundreds of requests per second, only a small share of traces is stored, so a query that counts spans flattens out exactly when failures rise.
+## What to alert on
+Learn's general sampling guidance:
+- **Metrics aren't sampled**: use them to alert reliably on key signals for services and dependencies.
+- Logs: export only `ERROR` (add `WARN` only when actionable).
+- Traces: sample; raise the rate if the Failures and Performance views look incomplete.
+## Example
+Each agent increments `agent_runs_failed` with `meter.create_counter(...)` (Agent Framework's `get_meter()` wraps the OpenTelemetry meter). A metric alert on that counter, split by agent name, sees every failure, while traces stay sampled for diagnosis.
+W: Metric-based alert: metrics are exported unsampled, so a failure counter reflects every failed run and the alert keeps working when trace sampling drops most spans at peak.
+X: B=Ingestion sampling at 100 percent: ingestion sampling only drops data at the ingestion point; it can't bring back spans that the distro's sampler never exported.
+C=One-minute evaluation: the spans weren't merged later; they were never sent, so evaluating more often only counts the same sampled subset more often.
+D=Daily cap: a cap stops ingestion when reached and leaves a gap until the next day; it never adds spans and can hide failures completely.
+T: Alert on unsampled metrics, not on counts of sampled spans; the distro samples traces at five per second by default.
+V: Application Insights, Azure Monitor, Microsoft Agent Framework
+
+@ AI-500 D3 T3.3 advanced tradeoff
+S: A six-agent system has exported every trace (sampling ratio 1.0) since launch, now about 400 traces per second, and Application Insights ingestion costs have tripled. The team must cut volume while keeping each retained trace complete across all agents, and it can redeploy the agents. Which TWO actions should it take? (Select TWO)
+A: Lower the distro's fixed-rate sampling ratio on every agent, using the Azure Monitor sampler so that each trace is kept or dropped as a whole
+B: Export only ERROR logs from agent code, add WARN only where actionable, and drop logs tied to traces that the sampler didn't keep
+C: Turn on ingestion sampling in Usage and estimated costs at 10 percent, so that Application Insights discards spans as they arrive
+D: Set a daily cap at the current average daily volume, so that ingestion stops at a fixed budget and the monthly cost becomes predictable
+E: Disable instrumentation on the five sub-agents and keep it on the orchestrator, so that only the top-level spans reach the resource
+K: A,B
+G: ## Sampling at the source
+Application Insights supports two sampling strategies in the Microsoft OpenTelemetry Distro: **fixed-rate** (a ratio between 0 and 1, `0.1` keeps about 10 percent of traces) and **rate-limited** (traces per second). The distro's Azure Monitor sampler makes consistent decisions per trace, which Application Insights relies on "to show you complete traces and avoid broken ones".
+## Logs follow traces
+Learn's guidance: export only `ERROR` logs, add `WARN` only when actionable, and use **trace-based sampling for logs**, which drops logs tied to unsampled traces (on by default in .NET, off by default in the Node.js and Python distros).
+## Fallbacks Learn doesn't recommend
+- **Ingestion sampling** drops data at the ingestion point "with no control over which traces and spans are retained", which makes broken traces more likely. Use it only when you can't change code or redeploy.
+- **Daily cap** is "a last-resort control, not a replacement for sampling": a spike hits the cap and leaves a telemetry gap until it resets.
+Example: `sampling_ratio=0.1` on all six agents plus ERROR-only logs cuts span and log volume by about 90 percent while every stored trace still spans orchestrator to sub-agents.
+W: A=Source-level sampling: the distro's sampler keeps or drops whole traces consistently, so volume falls while every retained trace stays complete across agents.
+B=ERROR-only logs with trace-based log sampling: logs are a large share of volume, and dropping logs of unsampled traces keeps the remaining logs aligned with the traces that are kept.
+X: C=Ingestion sampling: it drops spans at ingestion without regard to trace membership, which breaks traces; Learn reserves it for cases where code can't change, but here the team can redeploy.
+D=Daily cap: it stops ingestion once reached, leaving a gap for the rest of the day; Learn calls it a last resort, not a volume strategy.
+E=Sub-agents uninstrumented: traces would lose every sub-agent span, so they would no longer be complete across all agents.
+T: Cut telemetry cost with consistent sampling at the source and error-level logs tied to sampled traces; ingestion sampling and daily caps break or gap traces.
+V: Application Insights, Azure Monitor OpenTelemetry Distro
+
+@ AI-500 D3 T3.3 advanced troubleshooting
+S: An SLA dashboard for a five-agent system uses the Model Availability Rate metric of the shared model deployment. It showed 100 percent for an hour in which the agents failed many model calls with HTTP 429. Why, and what should the team alert on to catch this?
+A: The metric counts only server errors of 500 and above as unavailable; alert on Model Requests split by the StatusCode dimension to catch 429 responses
+B: The metric averages all regions and hides one region's failures; alert on Model Availability Rate with the Minimum aggregation split by Region instead
+C: The metric is sampled by Application Insights at high volume; alert on the RequestResponse resource logs in Log Analytics after enabling the category
+D: The metric leaves out streaming calls, which the agents use; alert on Time To Response split by StreamType to find the failed streaming requests
+K: A
+G: ## What Model Availability Rate measures
+Foundry Models publish Azure Monitor platform metrics without any configuration. **Model Availability Rate** (`ModelAvailabilityRate`) is `(Total Calls - Server Errors) / Total Calls`, and server errors are HTTP responses **>= 500**. A 429 throttling response is a client-side status, so the service counts as available while agents fail.
+## Where the 429s show up
+**Model Requests** (`ModelRequests`) counts calls with dimensions including `StatusCode`, `ModelDeploymentName` and `ApiName`. A metric alert on Model Requests filtered or split by `StatusCode = 429` fires when throttling starts. Metric alerts support dimensions, dynamic thresholds and splitting, and platform metrics are near real time.
+## SLA view for a multi-agent system
+Combine signals: availability rate for server-side faults, 429 counts for capacity, Time To Response for latency, and, at system level, run success from the agents' own telemetry. Fixing the capacity itself (TPM allocation, PTU, backoff) is a separate design step.
+W: Model Requests by StatusCode: availability rate excludes 429 because only 5xx responses count as server errors, so a request-count alert split by status code is what reveals throttling.
+X: B=Minimum per region: aggregation choice doesn't matter when 429 responses never lower the metric; the formula only subtracts 5xx errors.
+C=Sampled metric: platform metrics are collected by Azure Monitor automatically and aren't sampled by Application Insights; the cause is the metric's definition.
+D=Streaming excluded: Model Availability Rate has a StreamType dimension and covers streaming calls; Time To Response measures latency, not failures.
+T: Model Availability Rate counts only 5xx as unavailable; alert on Model Requests by StatusCode to see 429 throttling in a multi-agent SLA view.
+V: Microsoft Foundry Models, Azure Monitor
+
+@ AI-500 D3 T3.3 applied use-case
+S: A travel company exposes its multi-agent trip planner through one public HTTPS endpoint covered by an SLA. Operations must detect outages from outside the company's network, tell local network problems apart from real outages, and alert quickly, without writing any test code. What should they configure?
+A: An Application Insights Standard test against the endpoint from at least five locations, with retries enabled and an alert at locations minus two
+B: An Application Insights URL ping test against the endpoint from a single location, with a near real time alert on every failed attempt
+C: A custom availability test that calls TrackAvailability() from a timer-triggered Azure Function and reports one result per run
+D: A metric alert on the Model Availability Rate of the planner's model deployment, with a static 99.9 percent threshold over five minutes
+K: A
+G: ## Synthetic availability tests
+Application Insights **Standard tests** send a single request to a URL from Microsoft test locations and record availability and response time. They also support TLS certificate validity, a proactive certificate lifetime check, the HTTP verb, custom headers and request body. No code is needed.
+## Settings Learn recommends
+- **Test locations**: at least five, up to 16, so a problem at one location can be told apart from an outage.
+- **Retries**: a failure counts only if three successive attempts fail; about 80 percent of failures disappear on retry.
+- **Alert location threshold**: number of test locations minus two (minimum five locations), with near real time alerts.
+## What's being retired
+URL ping tests are deprecated and will be removed on 2028-09-30; `TrackAvailability()` custom tests are archived Classic API guidance.
+Example: a Standard test on `https://planner.contoso.com/health` from five regions every five minutes, alert when three locations fail.
+W: Standard test, five locations, threshold locations minus two: it probes the public endpoint from outside, separates local network issues from outages through the location threshold, and needs no code.
+X: B=URL ping test from one location: URL ping tests are deprecated, and a single location can't distinguish a local network problem from a real outage.
+C=TrackAvailability() in a Function: it requires writing test code, and Learn now treats custom TrackAvailability() tests as archived guidance.
+D=Model Availability Rate alert: it watches one model deployment, not the planner's endpoint, so failures in the agents, network or hosting go unseen.
+T: For SLA checks on a public agent endpoint, use Application Insights Standard tests from at least five locations with the alert threshold at locations minus two.
+V: Application Insights, Azure Monitor
+
+@ AI-500 D3 T3.3 advanced troubleshooting
+S: A log search alert on repeated tool failures in a fulfilment sub-agent triggers an action group whose Azure Functions action disables the failing tool in the agent's configuration. After the security team rotated the function app's access keys, new alerts still fire for each incident, but the remediation never runs. What should the team do?
+A: Remove the Functions action from the action group and re-create it, because the action saved the HTTP trigger URL including the old access key
+B: Grant the action group's managed identity Website Contributor on the function app, because rotated keys switch the action to identity access
+C: Change the alert rule from stateful to stateless, because stateful rules stop calling their actions after the first key-related failure
+D: Move the remediation to an Event Hubs action, because a Functions action can't call an app whose keys are rotated by an automated policy
+K: A
+G: ## Action groups for automated remediation
+An Azure Monitor alert rule calls **action groups**: notifications (email, SMS, voice, push) and automated actions such as an Automation runbook, Azure Functions, Logic Apps, webhook, Event Hubs or ITSM. For agent systems, a Functions or Logic Apps action can disable a failing tool, roll an agent version back or open an incident.
+## How the Functions action authenticates
+The Functions action calls an existing **HTTP trigger** endpoint. Learn notes that the trigger URL **and its access key** are saved in the action definition, for example `https://contoso-fn.azurewebsites.net/api/disable-tool?code=<access_key>`. If the function's key changes, you must **remove and re-create** the function action.
+## Checking it
+The alert fires, so the rule works; the action call fails with an authorization error because the stored key is stale. Re-creating the action stores the current key. Plan key rotation together with the action groups that use the function.
+W: Re-create the Functions action: the action stores the trigger URL with the access key, so after rotation every call uses a dead key until the action is removed and created again.
+X: B=Managed identity role: the Functions action doesn't switch to identity access after rotation; it keeps calling the saved URL with the saved key. Managed identity for action groups is a preview option you configure explicitly, and for Functions it uses Entra function app authorization, not Website Contributor.
+C=Stateless rule: the stem says new alerts fire for each incident, so actions are being invoked; the failure is in the call to the function, not in rule state.
+D=Event Hubs action: Event Hubs publishes the alert to a stream and doesn't run the remediation; Functions actions work with rotated keys once re-created.
+T: An action group's Functions action stores the trigger URL with its key; after a key rotation, re-create the action or remediation silently stops.
+V: Azure Monitor, Azure Functions, Microsoft Foundry Agent Service
+
+@ AI-500 D3 T3.3 expert troubleshooting
+S: Four agents share an LLM API in Azure API Management. To charge tokens back to each agent's team, an engineer adds llm-emit-token-metric with two dimensions: Agent (from an x-agent-name header) and Conversation (from an x-conversation-id header). A few hours later, token metrics for new conversations stop reaching Azure Monitor and no error is logged. What fixes it?
+A: Remove the Conversation dimension, because each dimension is limited to 100 unique values and API Management silently discards data after that
+B: Move the policy from the inbound to the outbound section, because token counts exist only after the response returns and inbound runs too early
+C: Add include_usage to every agent request, because without it API Management only estimates tokens and stops emitting once estimates diverge
+D: Replace both header values with context.Subscription.Id expressions, because request headers can't be used as custom metric dimension values
+K: A
+G: ## Token metrics from the AI gateway
+`llm-emit-token-metric` sends custom metrics for prompt, completion and total tokens to Application Insights, with up to **five custom dimensions** per policy (Azure Monitor allows 10 dimension keys per metric and API Management uses five for defaults). It goes in the **inbound** section; API Management uses the usage values from the LLM response.
+## Cardinality limits
+- The policy's active time series = product of unique values per dimension per namespace.
+- API Management limits each dimension to **100 unique values** and each metric namespace to **1,000 active time series**.
+- When either limit is reached, new values or series aren't tracked and the data is **silently discarded**.
+A conversation ID is unbounded, so the namespace hits the limit within hours, and every new conversation's tokens disappear without an error.
+## Design for chargeback
+Keep dimensions bounded: agent name, team, API ID, product. Per-conversation detail belongs in traces or LLM logs, not in metric dimensions.
+```
+<llm-emit-token-metric namespace="agent-tokens">
+  <dimension name="Agent" value="@(context.Request.Headers.GetValueOrDefault("x-agent-name","unknown"))" />
+  <dimension name="API ID" />
+</llm-emit-token-metric>
+```
+W: Drop the Conversation dimension: an unbounded conversation ID exhausts the 100-value and 1,000-series limits, after which API Management discards new data without errors; agent name stays bounded.
+X: B=Outbound section: the policy is supported only in the inbound section and already reports usage from the response; moving it is not a valid fix.
+C=include_usage: it makes some streaming OpenAI responses return token counts; it doesn't explain data stopping for new conversations only.
+D=Subscription ID instead of headers: the policy reference defines a dimension value as a string or policy expression, so reading a request header is valid; headers aren't the cause.
+T: Keep llm-emit-token-metric dimensions low-cardinality (agent, team, API); unbounded values like conversation IDs hit API Management's limits and data is silently dropped.
+V: Azure API Management, Application Insights, Azure Monitor
+
+@ AI-500 D3 T3.3 advanced tradeoff
+S: Five agents call one Global Standard model deployment through Azure API Management. Finance gives each agent a monthly token budget, and a runaway agent must be stopped once its budget is used without affecting the other four. Only GA features are allowed. What should the architect implement?
+A: An llm-token-limit policy keyed on each agent's identity, with token-quota and token-quota-period set to Monthly, which returns 403 once the quota is used
+B: An Azure Cost Management budget per agent with an action group attached, which blocks that agent's requests at 100 percent of its monthly budget
+C: A lower TPM allocation on the shared deployment, sized so that the five agents' combined usage can't exceed the sum of their monthly budgets
+D: An llm-token-limit policy keyed on the API ID, with tokens-per-minute set to the monthly budget divided by the number of minutes in a month
+K: A
+G: ## Token limits per consumer
+`llm-token-limit` limits LLM token usage **per counter key**: a rate (`tokens-per-minute`), a quota (`token-quota` over `token-quota-period`: Hourly, Daily, Weekly, Monthly, Yearly), or both. Exceeding the rate returns **429**; exceeding the quota returns **403 Forbidden** until the period resets. The counter key can be a subscription ID, IP address or any policy expression, such as an agent identity claim or header.
+## Why the key matters
+One counter exists per key value. Keyed on each agent, each agent spends its own quota and only the runaway agent is blocked. Keyed on the API, all agents share one counter.
+## Other spending controls
+- **Azure Cost Management budgets** send alerts but don't block requests.
+- **Foundry cost controls** can block requests but are preview.
+- **Deployment TPM** caps throughput for everyone on the deployment.
+Note: in a multi-region API Management deployment the policy counts tokens per gateway, not across the whole instance.
+Example: `<llm-token-limit counter-key="@(context.Request.Headers.GetValueOrDefault("x-agent-id",""))" token-quota="20000000" token-quota-period="Monthly" estimate-prompt-tokens="false" />`
+W: Per-agent token quota: a Monthly token-quota keyed on each agent's identity gives every agent its own counter and blocks only the agent that used its budget, with a 403 until the period resets.
+X: B=Cost Management budget: budgets send alerts but can't block requests, and cost data arrives hours after usage, too late to stop a runaway agent.
+C=Lower deployment TPM: it caps throughput for all five agents together, so the runaway agent still consumes capacity the others need, and it doesn't cap monthly totals.
+D=Rate keyed on the API: one counter for the whole API means all agents share the limit, and a per-minute rate isn't a monthly budget.
+T: Use llm-token-limit with a per-agent counter key and a monthly token-quota to stop one agent at its budget; Cost Management budgets only alert.
+V: Azure API Management, Microsoft Foundry, Azure Cost Management
+
+@ AI-500 D3 T3.3 applied troubleshooting
+S: A FinOps analyst must report the monthly spend of a multi-agent Foundry project and charge it back to the owning department. She has the Foundry Owner role on the Foundry resource, yet Cost analysis shows her no cost data. Which role assignment fixes this with the least privilege?
+A: Cost Management Reader on the resource group that contains the Foundry resource, because cost access is checked at resource group or subscription scope
+B: Foundry Account Owner on the Foundry resource, because only that account-level role includes the cost read permissions for its projects
+C: Monitoring Reader on the connected Application Insights resource, because Foundry cost figures are computed from the token usage in telemetry
+D: Contributor on the Foundry project, because project-scope roles inherit cost read permissions for the model deployments that its agents use
+K: A
+G: ## Where cost data comes from
+Cost in Foundry and in the Azure portal comes from **Azure Cost Management**, so engineering and finance see the same numbers. Cost Management checks access on the **resource group or subscription**, not on the Foundry resource or project, so **no Foundry role shows cost**.
+## Roles that show what
+- See cost and forecasts: **Cost Management Reader** or Reader on the resource group or subscription.
+- See usage (tokens, runs): all Foundry roles, or Monitoring Reader.
+Learn's guidance: for a project's cost, ask for Cost Management Reader on the resource group that contains the Foundry resource; to also see agent and model deployment costs in Foundry, ask for it on the subscription.
+## Chargeback
+Cost analysis groups charges by meter, resource and tag, and exports them, which is the GA path for charging projects back to departments. The Foundry portal's cost pages and cost controls are preview.
+W: Cost Management Reader on the resource group: cost access is authorized at resource group or subscription scope, and this read-only role grants exactly the cost view she needs.
+X: B=Foundry Account Owner: no Foundry role includes cost access, because Cost Management never checks permissions on the Foundry resource.
+C=Monitoring Reader: it shows usage such as tokens and runs from telemetry, not the billed cost that a chargeback report needs.
+D=Contributor on the project: project scope is below the resource group, so it grants no cost access, and Contributor is far more privilege than reading cost.
+T: Foundry cost data is Cost Management data: grant Cost Management Reader on the resource group or subscription; Foundry roles never show cost.
+V: Azure Cost Management, Microsoft Foundry
+
+@ AI-500 D3 T3.3 advanced tradeoff
+S: Insights flags a Cost and tokens issue: a research sub-agent built with Agent Framework (Python) sometimes calls its search tool more than 30 times for one request. The team wants to cap tool round trips, total tool calls and elapsed time per request, after which the agent still returns an answer. What should it configure?
+A: max_iterations, max_function_calls and max_duration_seconds in the chat client's function_invocation_configuration for that sub-agent
+B: A lower TPM allocation on the sub-agent's model deployment, so that excess requests get 429 errors and the orchestrator retries with a shorter plan
+C: An llm-token-limit policy with tokens-per-minute on the sub-agent's key, so that API Management cuts the loop off as soon as token use spikes
+D: allow_concurrent_invocation set to False on the chat client, so that the model can request only one tool call per turn and total calls drop
+K: A
+G: ## Automatic tool invocation limits
+Agent Framework's chat client runs tool calls that the model requests and loops until the model answers. `function_invocation_configuration` bounds the loop:
+- `max_iterations`: model round trips that request tools.
+- `max_function_calls`: total tool calls (default `None` = unlimited).
+- `max_duration_seconds`: wall-clock time, including time waiting for tool approval (default `None`).
+When a limit is reached, the client **stops invoking tools and asks the model for a final text response**, so the user still gets an answer.
+## Best effort, not exact
+Limits are checked after each model-requested **batch** of tool calls, so one batch can overshoot the call or time limit. Size them with that in mind.
+## Monitoring loop
+Insights (GA) groups recurring Cost and tokens issues from traces; after the change, compare token counts per run in the traces to confirm the fix.
+```
+client.function_invocation_configuration.update(
+    {"max_iterations": 5, "max_function_calls": 20, "max_duration_seconds": 30.0}
+)
+```
+W: Function invocation limits: they cap rounds, calls and time on the sub-agent's own client and end with a final model answer instead of an error.
+X: B=Lower TPM: throttling makes requests fail with 429 for every caller of that deployment and doesn't limit how many tool calls a single run makes.
+C=Tokens-per-minute limit: it rejects requests across the whole key once a rate is passed, returning 429 rather than a final answer, and doesn't count tool calls.
+D=allow_concurrent_invocation False: it only makes calls from one assistant message run sequentially; the model can still keep requesting tools turn after turn.
+T: Cap agent tool loops with max_iterations, max_function_calls and max_duration_seconds; the client then asks the model for a final answer.
+V: Microsoft Agent Framework, Microsoft Foundry
+
+@ AI-500 D3 T3.3 advanced use-case
+S: A retailer runs eight production agents. Its evaluators cover known failure modes, but it also wants to find recurring problems nobody has written a test for, such as token spikes or repeated tool failures, with trace evidence and the affected agent versions. Only GA features are allowed. What should it use?
+A: Insights on each agent, with priority categories and scheduled analysis, which groups recurring behavior from production traces in Application Insights
+B: Evaluation Alerts in each agent's Monitor settings, which detect anomalies in latency, token usage and evaluation scores and notify the agent owners
+C: Continuous evaluation of sampled production traffic with built-in quality evaluators, which reports each new failure category as it emerges
+D: Agent optimizer runs on each prompt agent, which scan the production traces and promote candidate fixes for the recurring failures they find
+K: A
+G: ## Known versus unknown failure modes
+Evaluation checks behavior **you already know to test**. Foundry **Insights** (GA) analyzes production traces in the connected Application Insights resource with a GPT judge model and surfaces **recurring behavior** you might not test for: recurring failures, hallucinations, token spikes.
+## What an insight contains
+- A category: Context and memory, Cost and tokens, Hallucinations, Latency, Output quality, Reliability errors, Security and risk, Tool call failures, or a custom category.
+- Severity, status, the **agent version** in the evidence, a description of the likely cause.
+- Linked and highlighted traces, and a proposed action or fix.
+You set priorities and instructions per agent, run **Run now**, or turn on scheduled analysis (every six hours). The first analysis looks back seven days.
+## Status of neighbors
+The Monitor tab dashboard and Evaluation Alerts are preview; continuous evaluation belongs to preview monitoring; agent optimizer is limited preview and works on confirmed insights.
+W: Insights: it finds unknown recurring issues across production traces and attaches trace evidence and agent versions, and it's GA.
+X: B=Evaluation Alerts: they're a preview setting, and they watch thresholds on metrics you already chose rather than discovering new recurring behavior.
+C=Continuous evaluation: it's part of preview monitoring and scores only the evaluators you configured, so untested failure modes stay invisible.
+D=Agent optimizer: it's limited preview, starts from insights you've already confirmed, and never promotes a candidate without your review.
+T: Use Foundry Insights to discover recurring, untested failure patterns from production traces; evaluations then cover them as known behavior.
+V: Microsoft Foundry, Application Insights
+
+@ AI-500 D3 T3.3 expert troubleshooting
+S: A nightly pipeline starts an on-demand Insights run for an orchestrator prompt agent with a service principal that has Foundry User on the project and Monitoring Reader on the connected Application Insights resource. The run fails because the analysis can't read telemetry or call the judge model. Which TWO role assignments fix it? (Select TWO)
+A: Monitoring Reader for the Foundry project's managed identity on the connected Application Insights resource
+B: Cognitive Services OpenAI User for the project's managed identity on the account that hosts the judge model
+C: Privileged Monitoring Data Reader for the service principal on the Log Analytics workspace behind the resource
+D: Foundry Project Manager for the service principal on the project, which application-only insights runs require
+E: Cognitive Services OpenAI User for the service principal on the account that hosts the judge model deployment
+K: A,B
+G: ## Who does the work in an application-only run
+An automated workload can start an Insights run with a managed identity or service principal. The caller needs Foundry permissions for the insights API (for example **Foundry User**). But for application-only requests, **the analysis runs as the Foundry project's managed identity**, not as the caller.
+## What the project identity needs
+- **Model access**: Cognitive Services OpenAI User (or equivalent inference rights) on the account that hosts the judge model (GPT-5 or newer).
+- **Telemetry access**: Monitoring Reader (or equivalent query rights) on the connected Application Insights resource; if the `AppGenAIContent` table is protected, Privileged Monitoring Data Reader instead.
+Learn warns that permissions granted to the calling application don't flow to the project's managed identity; configure the two independently and allow time for propagation.
+## Example
+`sp-nightly-insights`: Foundry User on the project. `proj-orders` managed identity: Monitoring Reader on `appi-orders`, Cognitive Services OpenAI User on the account hosting `gpt-5` deployment.
+W: A=Monitoring Reader for the project identity: the analysis reads traces as the project's managed identity, so that identity needs query rights on the connected resource.
+B=OpenAI User for the project identity: the judge model is called by the project's managed identity, so it needs inference rights on the hosting account.
+X: C=Privileged reader for the caller: the caller's telemetry rights don't help because the analysis doesn't run as the caller.
+D=Foundry Project Manager for the caller: Learn requires it only for hosted agents; Foundry User covers a prompt agent's insights API, and extra caller roles don't give the project identity data or model access.
+E=OpenAI User for the caller: the caller never calls the judge model in an application-only run; the project's managed identity does.
+T: Application-only Insights runs analyze as the Foundry project's managed identity, so that identity needs telemetry query and judge-model access.
+V: Microsoft Foundry, Application Insights, Microsoft Entra ID
+
+@ AI-500 D3 T3.3 advanced troubleshooting
+S: A LangGraph claims sub-agent runs on Azure Container Apps outside Foundry and is registered in the project as an external agent. It exports OpenTelemetry spans to the project's Application Insights resource, where they're visible, but its traces never appear under the registered agent in Foundry and Insights finds no traces for it. What is the most likely cause?
+A: The agent ID attribute on the emitted spans doesn't match the OpenTelemetry agent ID that was registered for the agent in Foundry
+B: The Container Apps environment isn't joined to the project's virtual network, so Foundry can't collect spans from the agent's container
+C: The agent exports spans over OTLP gRPC, which Foundry rejects, because external agents must send traces over the HTTP protobuf protocol
+D: The resource stores traces in a protected table that only Foundry hosted agents may write to, so external spans are ingested but hidden
+K: A
+G: ## How Foundry ties traces to an agent
+Foundry reads agent telemetry from the project's connected Application Insights resource and filters it by **agent identity attributes** on the spans (OpenTelemetry GenAI conventions, for example `gen_ai.agent.id` or `gen_ai.agent.name`).
+- **Hosted agents**: the hosted agent server package enriches every span with project, agent name, agent version and agent ID automatically.
+- **Agents outside Foundry**: you set the identity yourself, for example with the Microsoft OpenTelemetry Distro's `agent_id` and `agent_name` options or the Agent Framework agent `id`, and it must equal the **OpenTelemetry agent ID registered in Foundry**. The Insights guide states that for an external agent "the emitted OpenTelemetry agent ID must match its registered `otel_agent_id`".
+## Symptom pattern
+Spans present in Application Insights but missing under the agent in Foundry means the data arrived and the identity doesn't match. Missing spans everywhere would point to the exporter or connection string instead.
+W: Agent ID mismatch: Foundry links external-agent spans to the registered agent only when their agent ID attribute equals the registered OpenTelemetry agent ID, so the spans sit in Application Insights unattributed.
+X: B=Virtual network: Foundry doesn't pull spans from containers; the agent pushes them to Application Insights, and the stem shows they arrive there.
+C=OTLP gRPC: the spans already reach Application Insights, so the export protocol works; the problem is how Foundry attributes them.
+D=Protected table: protected tables restrict who can read sensitive content; they don't block writes from external agents or hide spans by agent type.
+T: For agents outside Foundry, the emitted OpenTelemetry agent ID must match the ID registered in Foundry, or traces won't appear under that agent.
+V: Microsoft Foundry, Application Insights, LangGraph, Azure Container Apps
+
+@ AI-500 D3 T3.1 advanced tradeoff
+S: In a loan workflow, an orchestrator delegates by calling an intake agent and a payments agent as tools; only the payments agent calls the core-banking tools. Policy allows only GA evaluators. The team must check that the orchestrator follows the expected delegation path and that every payments tool call carries fully correct parameters. Which TWO evaluator choices meet this? (Select TWO)
+A: Task Navigation Efficiency on the orchestrator, with ground-truth expected tool sequences in the test dataset
+B: Tool Input Accuracy on the payments agent, run over its tool calls and the tool definitions it can use
+C: Task Completion on each of the three agents, so that every agent's own deliverable is checked on its own
+D: Tool Use Quality on the payments agent, so that one judge call scores all five tool-use dimensions at once
+E: Intent Resolution on the intake agent, so that the system confirms the user's loan request was understood
+K: A,B
+G: ## System versus process evaluation
+Foundry's agent evaluators follow two practices:
+- **System evaluation** checks end-to-end outcomes. In a multi-agent system Learn applies these to **the main orchestrator or the final agent** responsible for the task.
+- **Process evaluation** checks each step, the tool calls, wherever tools are called.
+## GA status matters
+- GA: Task Navigation Efficiency, Tool Call Accuracy, Tool Selection, Tool Input Accuracy, Tool Output Utilization, Tool Call Success.
+- Preview: Task Completion, Task Adherence, Intent Resolution, Customer Satisfaction, and the composite Output Quality and Tool Use Quality.
+## Matching the requirement
+- **Expected delegation path**: Task Navigation Efficiency compares the agent's tool calls with **expected tool sequences** and needs ground truth, for example `["call_intake", "call_payments"]`.
+- **Strict parameter correctness**: Tool Input Accuracy checks every parameter against six strict criteria (groundedness, type, format, required parameters, no unexpected parameters, value appropriateness).
+W: A=Task Navigation Efficiency on the orchestrator: it's a GA system evaluator that compares the orchestrator's calls with an expected sequence, which is exactly the delegation path.
+B=Tool Input Accuracy on payments: it's GA and fails a call unless every parameter meets all six strict criteria, which matches fully correct parameters.
+X: C=Task Completion: it's preview, and running it on each sub-agent checks deliverables, not the delegation path or parameter correctness.
+D=Tool Use Quality: it's a preview composite evaluator, so the GA-only policy rules it out even though it includes tool input checks.
+E=Intent Resolution: it's preview and measures whether intent was understood, neither of the two stated requirements.
+T: In multi-agent evaluation, put system evaluators on the orchestrator and process evaluators on tool-calling agents, and check each evaluator's GA status.
+V: Microsoft Foundry, Foundry Agent Service
+
+@ AI-500 D3 T3.1 advanced troubleshooting
+S: Before promoting version 4 of an orchestrator prompt agent, a team runs two agent-target evaluations on the same dataset: one meant for version 3, which serves production, and one for version 4. Both runs name the agent in the azure_ai_agent target but set no version. The run meant for version 3 also shows version 4's new routing behavior. What explains this?
+A: The target set no version, and an azure_ai_agent target without a version runs the agent's latest version, so both runs evaluated version 4
+B: Agent-target runs reuse responses already generated for the same dataset file ID, so the version 3 run copied the version 4 run's outputs
+C: Evaluation runs always call the version that serves the project's production endpoint, whatever the target's version field says
+D: The developer message in input_messages replaces the stored instructions with the newest version's text for every run against the agent
+K: A
+G: ## Agent targets in cloud evaluation
+A target-generated evaluation sends dataset queries to a deployed model or agent at run time and scores the responses. For agents it uses the `azure_ai_target_completions` data source with an `azure_ai_agent` target:
+```
+target = {"type": "azure_ai_agent", "name": "orchestrator", "version": "3"}
+```
+Learn marks `version` as **optional: the latest version is used if omitted**.
+## Comparing versions safely
+- Pin the version in every run that's meant to test a specific version.
+- Keep the dataset, evaluators and judge model the same, so the only variable is the agent version.
+- For agents that call sub-agents, also note the sub-agents' versions in the run name or metadata, because they change behavior too.
+W: Latest version when omitted: without a version field the target resolves to the agent's newest version, so the run meant for version 3 actually called version 4.
+X: B=Reused responses: each target run generates fresh responses from the target at run time; nothing on Learn describes reusing another run's outputs.
+C=Production version: the target's version field selects the version, and when it's omitted the latest version is used, not the one serving production.
+D=Developer message override: input_messages adds messages to the request; it doesn't load another version's stored instructions.
+T: Pin the agent version in azure_ai_agent evaluation targets; an omitted version silently evaluates the latest one.
+V: Microsoft Foundry, Foundry Agent Service
+
+@ AI-500 D3 T3.1 expert troubleshooting
+S: To choose a model for a high-volume classification sub-agent, a team runs model-target evaluations of two candidates with the same dataset and evaluators. Run 1 targets a Global Standard deployment and reports latency.target and estimated_cost.target; run 2 targets a Data Zone Standard deployment and reports latency but no estimated cost. Why?
+A: Estimated cost is currently available only for Global Standard deployments whose runs have usable token attribution and pricing data
+B: Estimated cost is reported only when the run's testing criteria include an AI-assisted evaluator that calls a judge model deployment
+C: Estimated cost appears only after Cost Management processes the Data Zone deployment's usage, which takes up to 24 hours after the run
+D: Estimated cost needs at least 50 rows with a usable latency measurement, and run 2 had too few rows with token data to be priced
+K: A
+G: ## Latency and cost in model-target runs
+Completed **model-target** evaluation runs can report run-wide target latency (`latency.target` with `p50_ms`, `p95_ms`, `sample_count`) and estimated inference cost (`estimated_cost.target`). Both are optional:
+- Latency is omitted when no row has a usable latency measurement.
+- Estimated cost is omitted when the run isn't a model-target evaluation or when no target model can be priced. It's **currently available for Global Standard model deployments** with usable target token attribution and pricing data.
+## Using it for model choice
+For a sub-agent that runs millions of times, compare candidates on the same dataset: quality scores from the evaluators, p95 latency, and estimated cost per run. When one candidate can't be priced, compare it from token counts and the price list, or evaluate it on a Global Standard deployment.
+Example: `gpt-5-mini` on Global Standard, `p95_ms: 2400.5`, estimated cost reported with token breakdown; the Data Zone candidate shows latency only.
+W: Global Standard only: Learn limits estimated cost to Global Standard deployments with token attribution and pricing data, so the Data Zone run reports latency but no cost.
+X: B=Judge-model evaluator required: cost estimation concerns the target model's inference, not the evaluators; both runs used the same evaluators anyway.
+C=Wait for Cost Management: the estimate is computed for the run itself and isn't back-filled from billing data later.
+D=Row minimum: Learn sets no row threshold for cost, and run 2 had usable latency rows; the deployment type is the documented condition.
+T: Model-target evaluation runs report p50/p95 target latency, and estimated cost only for Global Standard deployments with pricing data.
+V: Microsoft Foundry, Foundry Models
+
+@ AI-500 D3 T3.1 advanced use-case
+S: Insights confirms a recurring issue: for refunds on split shipments, the orchestrator hands off to the returns agent with only one of the two order IDs. The team fixes the orchestrator's handoff instructions. Before releasing the fix and marking the insight resolved, what should it do?
+A: Add split-shipment cases to an evaluation dataset with an evaluator that checks the handoff, then verify the fix with it and with new production evidence
+B: Mark the insight resolved now, because scheduled analysis reruns every six hours and reopens a resolved insight by itself if the issue recurs
+C: Dismiss the insight and raise the run success rate alert threshold to 98 percent, so that the Monitor tab will flag any recurrence of the issue
+D: Send the insight to agent optimizer and promote its first candidate, because optimizer candidates are already validated against production traces
+K: A
+G: ## From insight to regression test
+Insights finds behavior you didn't know to test; **evaluation** tests behavior you know. Learn's loop: production traces, insight, human review, then **evaluation, optimization, owner routing or no action**, then continued monitoring.
+## Add evaluation coverage
+When an insight confirms an important behavior, **create or update an evaluator or dataset** so you can test it explicitly before and after future changes. Here: queries with split shipments, ground truth that both order IDs reach the returns agent, and an evaluator on the orchestrator's tool calls (for example Tool Input Accuracy on the handoff call, or a custom code evaluator).
+## Before resolving
+Learn: verify the change against **new production evidence or a relevant evaluation** before marking the insight resolved. Resolved, dismissed and active statuses record the decision; they don't test anything themselves.
+W: Evaluation coverage plus fresh evidence: turning the insight into dataset rows with an evaluator gives a repeatable release check, and Learn requires verification before an insight is marked resolved.
+X: B=Resolve now: Learn requires verification against new production evidence or a relevant evaluation before resolving; scheduled analysis starts paused, and a later run that reopens an insight only reports the issue after users have hit it again.
+C=Raise a dashboard threshold: the Monitor tab is preview, and a run success threshold won't catch a handoff that completes with the wrong data.
+D=Promote the first optimizer candidate: agent optimizer is limited preview, and Learn says a run changes nothing until you review and promote a candidate; promoting the first one unseen skips that review.
+T: Turn each confirmed insight into evaluation coverage and verify the fix with it before resolving the insight.
+V: Microsoft Foundry
+
+@ AI-500 D3 T3.1 advanced use-case
+S: The weekly evaluation of a five-agent system shows its groundedness pass rate dropping, while traces show rising latency in some agents. Engineers can't tell whether the same runs and agents are involved, because each agent team names span attributes differently. Which TWO practices from Foundry's tracing guidance address this? (Select TWO)
+A: Use the same span attribute names and formats across all agents and tools, so that one query filters every agent's spans
+B: Link trace data with evaluation run IDs, so that quality scores and performance data can be analyzed in one combined view
+C: Enable sensitive data capture on all agents in production, so that prompts in spans can be matched to evaluation inputs
+D: Give each agent team its own Application Insights resource, so that attribute names stay consistent within each resource
+E: Switch all agents to ingestion sampling at 50 percent, so that evaluation runs and production traces share the same rate
+K: A,B
+G: ## Tracing best practices in Foundry
+Learn's agent tracing overview lists three practices:
+- **Use consistent span attributes**: the same attribute names and formats across all agents and tools simplify querying and analysis.
+- **Correlate evaluation run IDs**: link trace data with evaluation runs to analyze quality and performance in a unified view.
+- **Redact sensitive content** before it reaches telemetry.
+## Why it matters in a multi-agent system
+Five teams writing `cust_id`, `customerId` and `customer.id` make cross-agent queries brittle. OpenTelemetry GenAI semantic conventions (`invoke_agent`, `execute_tool`, `gen_ai.tool.call.arguments`) plus one agreed set of custom attributes give one query surface. Adding the evaluation run ID to the spans an evaluation generates lets a team join a groundedness failure to the agent spans and latency of that exact run.
+W: A=Consistent span attributes: one naming scheme lets a single query cover every agent, so engineers can see which agents' spans carry the slow or failing runs.
+B=Correlate evaluation run IDs: linking runs to traces puts quality scores and latency of the same runs side by side, which is the missing join.
+X: C=Sensitive data in production: Learn advises disabling content capture in production; it adds risk and doesn't fix inconsistent attribute names.
+D=Separate resources per team: it spreads data across resources and keeps the names inconsistent across teams, making system-wide queries harder.
+E=Ingestion sampling: it drops spans at ingestion with no trace awareness, creating broken traces; it doesn't connect evaluations with traces.
+T: Use consistent span attributes across agents and link evaluation run IDs to traces to analyze quality and performance together.
+V: Microsoft Foundry, Application Insights, OpenTelemetry
+
+@ AI-500 D3 T3.1 advanced troubleshooting
+S: A team packages its Agent Framework multi-agent workflow as a hosted agent that exposes only the Invocations protocol, because its caller sends a custom JSON payload. An agent-target evaluation copied from the prompt-agent sample, with a structured message template in input_messages, fails against it. What should the team change?
+A: Replace input_messages with a freeform JSON object that maps to the agent's /invocations request body, filled with {{item.*}} placeholders
+B: Change the target type from azure_ai_agent to azure_ai_model and point it at the model deployment that the workflow's agents call
+C: Add a Responses endpoint and remove Invocations, because agent-target evaluation can only call hosted agents over the Responses protocol
+D: Switch to a dataset evaluation with precomputed outputs, because hosted agents can't be called as evaluation targets at run time
+K: A
+G: ## Hosted agent protocols
+Hosted agents can expose **Responses**, **Invocations**, Invocations over WebSocket, or native Activity. Invocations fits webhook receivers, non-conversational structured input and custom protocols: arbitrary JSON in, arbitrary JSON out. A hosted agent can support both.
+## Evaluating a hosted agent as a target
+Agent-target evaluation (`azure_ai_target_completions` with an `azure_ai_agent` target) works for prompt agents and hosted agents.
+- Responses protocol: the same structured `input_messages` template as prompt agents.
+- **Invocations only**: the same target type, but `input_messages` is a **freeform JSON object that maps directly to the agent's `/invocations` request body**, with `{{item.*}}` placeholders.
+- If a hosted agent supports both, the service uses Responses by default.
+## Example
+`input_messages = {"claim": {"id": "{{item.claim_id}}", "text": "{{item.text}}"}}` sends each dataset row as the workflow's native payload; evaluators then score `{{sample.output_text}}` or `{{sample.output_items}}`.
+W: Freeform invocations body: Invocations-only hosted agents need input_messages shaped like their /invocations request, so the evaluation calls the whole workflow as its real callers do.
+X: B=azure_ai_model target: it evaluates the underlying model alone and skips the workflow's agents, routing and tools, so it doesn't test the system.
+C=Responses only: agent-target evaluation supports Invocations-only hosted agents with the freeform format, so the caller-facing protocol can stay.
+D=Precomputed outputs: hosted agents can be evaluation targets at run time; dropping that loses fresh responses for every change.
+T: To evaluate an Invocations-only hosted agent, keep the azure_ai_agent target and give input_messages the shape of its /invocations request body.
+V: Microsoft Foundry, Foundry Agent Service, Microsoft Agent Framework
+
+@ AI-500 D3 T3.1 applied troubleshooting
+S: Developers test six new agents of a multi-agent system in the Foundry agents playground all day. Finance sees evaluation consumption charges, although nobody created an evaluation run. What explains the charges, and how can a developer stop them?
+A: Playground evaluations are on by default and billed by consumption; unselect all evaluators under metrics in the agents playground
+B: Continuous evaluation runs on all agent traffic by default; delete the recurring evaluation from each agent's Monitor settings
+C: Tracing runs risk and safety evaluators on every span by default; disconnect Application Insights from the project while testing
+D: Insights scans playground conversations every six hours by default; pause scheduled analysis in each agent's Insights settings
+K: A
+G: ## Where evaluation consumption comes from
+Learn's observability overview: observability features such as risk and safety evaluations and **evaluations in the agents playground** are billed by consumption. Playground evaluations are **enabled by default for all Foundry projects**. To turn them off, select **metrics** in the upper right of the agents playground and **unselect all evaluators**.
+## Other sources that are off unless you set them up
+- Recurring (scheduled or continuous) evaluations appear only when someone creates them.
+- Tracing stores telemetry in Application Insights (billed by Azure Monitor) and runs no evaluators.
+- Insights scheduled analysis starts paused; you turn it on per agent.
+W: Default playground evaluations: they run automatically for playground chats and are billed by consumption, and unselecting all evaluators under metrics turns them off.
+X: B=Default continuous evaluation: recurring evaluations exist only when created in Monitor settings; nothing runs on all traffic by default.
+C=Evaluators on every span: tracing records telemetry and runs no evaluators; disconnecting Application Insights would only remove observability.
+D=Default Insights scans: scheduled analysis is paused until turned on, and Insights analyzes traces, not playground evaluation metrics.
+T: Agents playground evaluations are on by default and billed; turn them off under metrics in the playground.
+V: Microsoft Foundry, Foundry Agent Service
+
+@ AI-500 D3 T3.1 advanced use-case
+S: A research agent gathers passages with Azure AI Search, and a writer agent turns them into a customer brief. Reviewers find briefs that state figures found in none of the gathered passages, although the briefs read well and answer the question. The team wants a GA evaluator on the system's final output that catches this. What should it use?
+A: Groundedness on the writer agent's final response, with the research agent's retrieved passages supplied as the context input
+B: Relevance on the writer agent's final response, with the customer's original question supplied as the query input
+C: Tool Output Utilization on the research agent, with its Azure AI Search calls and their results supplied as the tool trace
+D: Coherence on the writer agent's final response, with the brief template supplied as the reference for the expected structure
+K: A
+G: ## Scoring the system's final answer
+Learn's agent evaluator guide notes that for textual outputs from agents you can also apply RAG quality evaluators, such as **Relevance** and **Groundedness**, to assess the final response. In a multi-agent system, system-level checks go on the agent that produces the final output.
+## Which evaluator catches invented figures
+- **Groundedness** (GA): is every claim in the response supported by the supplied context?
+- **Relevance** (GA): does the response address the query?
+- **Coherence** (GA): is it logically organized?
+- **Tool Output Utilization** (GA): did an agent correctly use its own tool results?
+Figures absent from the passages are an unsupported-claim problem, so the context must be what the writer received: the research agent's passages.
+## Example data row
+`{"query": "Q3 churn brief", "context": "<passages returned to the writer>", "response": "<brief>"}` with `builtin.groundedness`.
+W: Groundedness with the passages as context: it flags claims not supported by the supplied context, which is exactly a figure that none of the gathered passages contain.
+X: B=Relevance: the briefs already answer the question, so relevance passes even when the figures are invented.
+C=Tool Output Utilization on research: the research agent's use of search results isn't the problem; the writer added unsupported figures afterwards.
+D=Coherence: it scores logical flow, and the briefs read well; invented figures don't affect it.
+T: Check a multi-agent system's final output with Groundedness against the context the final agent actually received.
+V: Microsoft Foundry, Azure AI Search
