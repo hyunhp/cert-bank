@@ -9,7 +9,7 @@ affiliated with Amazon Web Services, Palantir Technologies, Microsoft, Google, D
 
 | | What it is | Link |
 |---|---|---|
-| **Question Bank** | <!-- bank:total -->15,300+ original multiple-choice questions<!-- /bank:total --> with detailed explanations | [Open](https://hyunhp.github.io/cert-bank/) |
+| **Question Bank** | <!-- bank:total -->15,600+ original multiple-choice questions<!-- /bank:total --> with detailed explanations | [Open](https://hyunhp.github.io/cert-bank/) |
 | **Study Guide** | A day-by-day study plan per exam: key concepts, what the exam looks for, two check questions and a one-line recap | [Open](https://hyunhp.github.io/cert-bank/study.html) |
 
 ## How to use
@@ -62,6 +62,7 @@ affiliated with Amazon Web Services, Palantir Technologies, Microsoft, Google, D
 |  |  | GCP-GAIL Generative AI Leader | 340 | 15 |
 |  | Associate | GCP-ACE Associate Cloud Engineer | 335 | 22 |
 |  | Professional | GCP-PCA Professional Cloud Architect | 334 | 26 |
+|  |  | GCP-PAA Professional Agentic Architect | 275 | 23 |
 |  |  | GCP-PDE Professional Data Engineer | 285 | 22 |
 |  |  | GCP-PSE Professional Cloud Security Engineer | 335 | 23 |
 | Databricks | Associate | DBX-DEA Data Engineer Associate | 285 | 20 |
