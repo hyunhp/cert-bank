@@ -16,7 +16,9 @@ Checked during the AI-103 reviews (2026-10-30): Azure OpenAI On Your Data retire
 retire 2026-12-01 (use Microsoft Agent Framework; Python/.NET not labelled preview); Connected Agents not in the new
 Agent Service, a2a tool (A2A v1.0) GA; Memory, agent guardrails, Task Adherence/Intent Resolution/Task Completion
 evaluators, the agent Monitor tab metrics and Sora 2 are preview (AI Red Teaming Agent: corrected 2026-12-02, see below); Foundry IQ knowledge bases are
-GA in Search REST 2026-04-01 only with minimal extractive retrieval (query planning/answer synthesis preview); model
+GA (updated 2026-12-02: Search REST 2026-10-01 GA adds model-backed query planning, answer synthesis, low/medium reasoning
+effort, messages input, indexed SharePoint/file sources and Content Understanding semantic chunking; `auto` effort,
+Microsoft Retriever 1, remote SharePoint/MCP/Fabric/Work IQ sources stay preview; 2026-04-01 was minimal extraction only); model
 router GA (session affinity and routing metadata preview); Translator text API 2026-06-06 GA with NMT or LLM choice;
 LLM Speech GA; Content Understanding pro mode existed only in a retired preview API; capacity units per TPM vary by model.
 
