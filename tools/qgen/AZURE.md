@@ -196,6 +196,97 @@ SC-500 status facts (checked on Learn 2026-12-02; re-check a fact older than a f
   for the 500-MB ingestion benefit); Purview "DSPM for AI (classic)" and "DSPM (classic)" pages (use the guide's name
   "Microsoft Purview Data Security Posture Management (DSPM)" and avoid classic-only UI paths).
 
+### AI-300 Operationalizing Machine Learning and Generative AI Solutions (added 2026-12-02)
+Sources: https://learn.microsoft.com/en-us/credentials/certifications/resources/study-guides/ai-300 (page updated
+2026-11-30, metadata ms.date 2026-02-18, footer "Last updated on 2026-11-23"; NO "Skills measured as of" heading and no
+change table, so this bank records "skills as of 2026-02-18 (ms.date; no dated heading)", owner 2026-12-02) and
+https://learn.microsoft.com/en-us/credentials/certifications/operationalizing-machine-learning-and-generative-ai-solutions/
+(Microsoft Certified: Machine Learning Operations Engineer Associate; `/exams/ai-300/` redirects there; the slug
+`...-operations-engineer-associate` 404s). All checked 2026-12-02.
+
+| Item | Value |
+|---|---|
+| Length | 120 minutes ("You will have 120 minutes to complete this assessment") |
+| Questions | Not published. This bank assumes 50 (mock length only) |
+| Pass mark | Scaled score 700 or greater |
+| Domains | D1 Design and implement an MLOps infrastructure 15-20%, D2 Implement machine learning model lifecycle and operations 25-30%, D3 Design and implement a GenAIOps infrastructure 20-25%, D4 Implement generative AI quality assurance and observability 10-15%, D5 Optimize generative AI systems and model performance 10-15%; `exam-specs.json` stores the midpoints (17.5 / 27.5 / 22.5 / 12.5 / 12.5, sum 92.5, unnormalized) |
+| Item types | "You may have interactive components"; this bank only has multiple choice |
+| Preview features | Same note as AI-901: mostly GA, commonly used preview features possible. Key answers stay on GA features |
+| Languages | English only (the AI-300T00-A course is offered in more languages, the exam is not) |
+| Status | Live: Pearson VUE scheduling, Practice Assessment available (Learn: practice assessments follow the end of beta), no retirement date |
+| Audience | Data science background, Python, entry-level DevOps (GitHub Actions, CLIs); MLOps with Azure Machine Learning plus GenAIOps with Microsoft Foundry; IaC with Bicep and Azure CLI |
+| Predecessor | DP-100 (exam retired 2026-06-01, Learn banner). Learn does not call AI-300 its successor; DP-100 is not in this bank. AI-103 overlaps D3-D5: shared questions in `tools/qgen/shares.json` |
+
+### AI-500 Designing and Implementing Multi-Agent AI Solutions (added 2026-12-02)
+Sources: https://learn.microsoft.com/en-us/credentials/certifications/resources/study-guides/ai-500 (page updated
+2026-11-30, metadata ms.date 2026-06-30, footer "Last updated on 2026-07-16"; NO "Skills measured as of" heading, so this
+bank records "skills as of 2026-06-30 (ms.date; no dated heading)", owner 2026-12-02), the exam page
+https://learn.microsoft.com/en-us/credentials/certifications/exams/ai-500/ and the certification page
+https://learn.microsoft.com/en-us/credentials/certifications/multi-agent-ai-solutions-expert/ (Microsoft Certified:
+Multi-Agent AI Solutions Expert; both updated 2026-09-29). All checked 2026-12-02.
+
+| Item | Value |
+|---|---|
+| Length | NOT published (no "You will have N minutes" line on the exam or certification page). Learn's exam-duration page: role-based exams without labs 100 minutes, with labs 120; this bank assumes 100 like AZ-305 (owner 2026-12-02) |
+| Questions | Not published. This bank assumes 50 (mock length only) |
+| Pass mark | Scaled score 700 or greater (study guide) |
+| Domains | D1 Architect multi-agent solutions 15-20%, D2 Develop multi-agent solutions in Azure 30-35%, D3 Evaluate, optimize, and monitor multi-agent solutions 20-25%, D4 Secure, govern, and deploy multi-agent solutions 20-25%; `exam-specs.json` stores the midpoints (17.5 / 32.5 / 22.5 / 22.5, sum 95, unnormalized) |
+| Level | `expert`. Prerequisite: Microsoft Certified: Azure AI Apps and Agents Developer Associate (AI-103, in this bank), the only option |
+| Item types | Not stated on the exam or certification page; this bank only has multiple choice |
+| Preview features | Same note as AI-901: mostly GA, commonly used preview features possible. Key answers stay on GA features |
+| Status | Probably beta (owner decision 2026-12-02 to add it now): English only, no Practice Assessment yet ("usually available within 8 weeks of the exam being out of beta"), minutes not published; schedulable through Pearson VUE, no retirement date. Learn never says "beta" or gives a GA date (announcements are on the Learn blog, not an allowed host). Re-check length and status before any change to `exam-specs.json` |
+| Course | AI-500T00-A (4 days, Advanced, English); 4 learning paths in the Learn catalog (2026-10-28), although the certification page still says learning paths are not yet available |
+| Audience | Expert; Python; Microsoft Foundry; Azure compute, network, storage and data; Microsoft Agent Framework, MCP, RAG, LangGraph |
+
+AI-300 / AI-500 status facts (checked on Learn 2026-12-02; Foundry changes fast, re-check before keying; the general
+Foundry list is `tools/qgen/AZURE-status.md`):
+- Foundry GA overview (https://learn.microsoft.com/en-us/azure/foundry/concepts/general-availability, updated 2026-11-30).
+  GA: Agents (core), Models (incl. managed compute), Fine-tuning, Evaluations (some evaluators preview), Tracing incl.
+  Trace Replay (prompt, hosted and external agents), Tracing VNet, Red teaming, Insights, Quota, Toolboxes, Tools (check
+  each tool's label), Guardrails for models, Publish to Copilot/Teams, Routines, Foundry IQ API (portal preview).
+  PREVIEW, never a key: Monitoring, Cost, Operations, Compliance, Fleet, AI Gateway, Memory, Guardrails for agents,
+  Guardrails controls and intervention (tool call / tool response points, spotlighting), Convert traces to evaluation
+  datasets, Optimization (cluster analysis), Model leaderboards, Instant Access Models, stored completions, Voice Live,
+  traces in agent builder, tracing of workflow agents; Agent optimizer is limited preview.
+- Deployment naming (deployments overview, updated 2026-11-17): Learn now names two options. **Serverless API** is "the
+  preferred and most capable deployment path" for Foundry Models (Azure OpenAI, models sold by Azure, select partner
+  models), created in a Foundry resource ("No AI Hub required"), with deployment types Global Standard, Data Zone
+  Standard, Standard, provisioned, batch and developer. **Managed compute** hosts open-source (Hugging Face collection),
+  partner, NVIDIA NIM, industry and custom models on Microsoft-managed GPUs in a Foundry project (no hub; Global or Data
+  Zone US/EU processing; no built-in content filtering; billed hourly per accelerator). Write "serverless API deployment"
+  / "managed compute" as the guide does; never key "serverless API or managed compute needs a hub-based project" (older
+  classic wording) and never key managed compute as preview (only LoRA adapters on managed compute are preview).
+  Hub-based projects = Foundry (classic) portal; new investment is in Foundry projects.
+- Retired / retiring / legacy, never a key for a new build: prompt flow in Foundry and Azure Machine Learning (retires
+  2027-04-20, "no longer recommended for new development", migrate to Microsoft Agent Framework; guide T3.3 "prompt
+  variants" is answered with evaluation runs and prompts versioned in Git); Foundry portal Workflows (preview, retired
+  2026-12-01; use Agent Framework); Azure ML SDK v1 (deprecated 2025-03-31, support ended 2026-06-30) and CLI v1 (support
+  ended 2025-09-30): only SDK v2 `azure-ai-ml` / `MLClient` and `az ml` CLI v2, never `Workspace.from_config`,
+  `ScriptRunConfig`, `Run` or v1 ACI/AKS web services; Azure ML dataset drift monitors (retired 2025-09-01; use model
+  monitoring); `azure/login` with `--sdk-auth` / `--json-auth` (use OpenID Connect federated credentials); Semantic Kernel
+  and AutoGen for new agent code (use Agent Framework); classic threads/messages/runs (retire 2027-03-31).
+- Azure ML model monitoring: data drift, prediction drift and data quality are GA; feature attribution drift, model
+  performance (classification, regression) and generation safety and quality are preview (distractor or "(preview)"
+  note only). AutoML test data, MLflow Projects, synthetic data generation for fine-tuning, fine-tuning on managed
+  compute and Programmed Training are preview.
+- Evaluators: GA quality (groundedness, relevance, coherence, fluency, similarity, F1, retrieval, document retrieval), GA
+  risk and safety (violence, sexual, self-harm, hate/unfairness, indirect attack, protected material, code
+  vulnerability), GA agent process evaluators (Tool Call Accuracy, Tool Selection, Tool Input Accuracy, Tool Output
+  Utilization, Tool Call Success, Task Navigation Efficiency). Preview: Groundedness Pro, Response Completeness, Task
+  Completion, Task Adherence, Intent Resolution, Customer Satisfaction, Output Quality and Tool Use Quality (composite),
+  Prohibited actions and Sensitive data leakage (agent targets only).
+- AI Red Teaming Agent: concept page and "Run AI Red Teaming Agent in the cloud" (Foundry SDK, incl. scheduled
+  post-deployment runs) carry no preview label and the portal Red teaming feature is GA; "Run AI Red Teaming Agent
+  locally" (Azure AI Evaluation SDK) is preview.
+- AI-500 specifics: `a2a` tool (A2A v1.0) GA, `a2a_preview` (v0.3) preview and the default when no version is sent; MCP
+  tool GA with `require_approval`, MCP long-running tasks preview; Logic Apps Standard as MCP server preview; per-agent
+  Microsoft Entra agent identity GA, acting on behalf of the user preview; model router GA (Auto mode preview); APIM
+  unified model API preview (AI gateway policies such as token limits and semantic caching are GA); Agent Framework
+  Python/.NET GA, Go preview. Hosted agents: the concept page has no preview label but the private-link page still says
+  "hosted (preview) agents": re-check before keying.
+- Vector score threshold in Azure AI Search is preview (2026-11-01-preview API): guide "tuning similarity thresholds"
+  is keyed with GA levers (k, hybrid with RRF, semantic ranker, chunking), threshold only as a "(preview)" note.
+
 ## Codes and task ids
 - `AZ-900` (Azure Fundamentals), vendor `azure`, level `foundational`.
 - `AI-901` (Azure AI Fundamentals), vendor `azure`, level `foundational`; tasks T1.1-T1.3 and T2.1-T2.4 are the guide's 7
@@ -212,6 +303,10 @@ SC-500 status facts (checked on Learn 2026-12-02; re-check a fact older than a f
   groups in order.
 - `SC-500` (Cloud and AI Security Engineer – Associate), vendor `azure`, level `associate`; tasks T1.1-T4.3 are the
   guide's 12 skill groups in order (3 per domain).
+- `AI-300` (Machine Learning Operations Engineer – Associate), vendor `azure`, level `associate`; tasks T1.1-T5.2 are
+  the guide's 14 skill groups in order (D1 3, D2 4, D3 3, D4 2, D5 2).
+- `AI-500` (Multi-Agent AI Solutions – Expert), vendor `azure`, level `expert`; tasks T1.1-T4.3 are the guide's 12
+  skill groups in order (D1 2, D2 4, D3 3, D4 3).
 - `AZ-104` (Azure Administrator – Associate), vendor `azure`, level `associate`; tasks T1.1-T5.2 are the guide's 15 skill
   groups in order.
 - Domains D1-D3 follow the study guide's order and names exactly.
@@ -237,7 +332,7 @@ SC-500 status facts (checked on Learn 2026-12-02; re-check a fact older than a f
   Foundry Tools (formerly Azure AI services), Azure Speech / Azure Language / Azure Content Understanding in Foundry
   Tools, Foundry Agent Service. Keep code to a few lines; never test SDK syntax trivia Learn does not show.
   Status facts checked during the AI-901 and AI-103 reviews (GA/preview/retired, current names): read
-  `tools/qgen/AZURE-status.md` before any AI-901 or AI-103 work.
+  `tools/qgen/AZURE-status.md` before any AI-901, AI-103, AI-300 or AI-500 work.
 - AI-103 is a developer associate exam: stems are build/configure/troubleshoot scenarios in Microsoft Foundry (models,
   agents, RAG with Azure AI Search, evaluation, tracing, guardrails, Content Understanding, Speech, Language,
   Translator). Short code (Python SDK, REST) and settings are fine when shown on Learn. Apply every naming and status fact in
@@ -276,5 +371,28 @@ SC-500 status facts (checked on Learn 2026-12-02; re-check a fact older than a f
   Microsoft Entra ID, Microsoft Defender for Cloud, Microsoft Defender XDR, Microsoft Purview, Azure Machine Configuration
   (not Guest Configuration), Microsoft Foundry, Foundry Agent Service. AI security (T3.1) and Security Copilot (T4.3) move
   fast: one fact per question, cite the page, re-check GA/preview at review against the SC-500 status list above.
+- AI-300 is an associate operations exam in two halves: Azure Machine Learning MLOps (D1-D2) and Foundry GenAIOps
+  (D3-D5). Stems are build / automate / troubleshoot scenarios; short `az ml` CLI v2 YAML, `azure-ai-ml` SDK v2, MLflow,
+  Bicep and GitHub Actions snippets are fine when shown on Learn. SDK/CLI v2 only, MLflow for tracking and registration,
+  OpenID Connect for GitHub Actions. Deployments follow the naming fact above (serverless API in a Foundry resource,
+  managed compute for open-source and custom models; no hub requirement). Check every Foundry monitoring or continuous
+  evaluation item against the GA list (Monitoring is preview: test the concept, key evaluations, tracing, Azure Monitor
+  metrics and Cost Management). No prices; PTU sizing only with the numbers Learn shows for that model.
+- AI-500 is an expert design-and-build exam for multi-agent systems (prerequisite AI-103). Stems are architecture and
+  implementation trade-offs: pattern, protocol, state tier, identity, guardrail point, release method; short Python
+  (Agent Framework, Foundry SDK) only when shown on Learn; keep stems short with the deciding requirement in the stem.
+  Generic ideas (orchestration patterns, context-window failure modes, DTAP / blue-green / canary, LLM-as-a-judge) are
+  tested through Azure services, with facts from learn.microsoft.com only (agent-framework/, azure/foundry/,
+  azure/api-management/, azure/azure-functions/, entra/). LangGraph, LangChain and Hugging Face only as far as Learn
+  shows them (Foundry LangChain/LangGraph pages, hosted agents, managed compute); never key open-source API syntax.
+  Stems may use the guide's pattern words (hub-and-spoke, peer-to-peer, orchestrator-subagent); options and explanations
+  map them once to the Agent Framework name (Magentic / group chat manager, handoff, concurrent, sequential). The guide
+  asks for several preview features (agent guardrails at tool call / tool response, memory, continuous monitoring): test
+  the design idea, the key never depends on the preview feature, and the explanation names its status. Every question
+  needs multi-agent or system scope (two or more agents, shared state, per-agent identity, release of a system): do not
+  restate AI-103 associate questions.
+- AI-300 and AI-500 overlap on evaluation and tracing (AI-300 T4.1/T4.2, AI-500 T3.1/T3.3): each new question is written
+  once, in the exam the batch plan names, and shared into the other with `+AI-xxx:Dy` in the block header (qgen
+  2026-12-02 gives a header-shared question only the domain in the other exam, `examTask` null there).
 - Write in the detailed style of CLAUDE.md (G/W/X/T), and cite the Learn page you checked in your report (not in
   the question text).

@@ -1,4 +1,4 @@
-# Microsoft Foundry / Azure AI status facts (AI-901, AI-103)
+# Microsoft Foundry / Azure AI status facts (AI-901, AI-103, AI-300, AI-500)
 
 Facts that reviewers confirmed on learn.microsoft.com while building the AI-901 and AI-103 banks. Foundry changes
 fast: a keyed answer must rest on a GA feature, so re-check a fact here on Learn (`python3 tools/learn_fetch.py
@@ -15,7 +15,7 @@ with gpt-realtime and Voice Live API are GA, gpt-audio chat completions uses a p
 Checked during the AI-103 reviews (2026-10-30): Azure OpenAI On Your Data retired 2026-10-14; Foundry portal workflows
 retire 2026-12-01 (use Microsoft Agent Framework; Python/.NET not labelled preview); Connected Agents not in the new
 Agent Service, a2a tool (A2A v1.0) GA; Memory, agent guardrails, Task Adherence/Intent Resolution/Task Completion
-evaluators, the agent Monitor tab metrics, AI Red Teaming Agent and Sora 2 are preview; Foundry IQ knowledge bases are
+evaluators, the agent Monitor tab metrics and Sora 2 are preview (AI Red Teaming Agent: corrected 2026-12-02, see below); Foundry IQ knowledge bases are
 GA in Search REST 2026-04-01 only with minimal extractive retrieval (query planning/answer synthesis preview); model
 router GA (session affinity and routing metadata preview); Translator text API 2026-06-06 GA with NMT or LLM choice;
 LLM Speech GA; Content Understanding pro mode existed only in a retired preview API; capacity units per TPM vary by model.
@@ -25,3 +25,16 @@ LLM Speech GA; Content Understanding pro mode existed only in a retired preview 
 - Programmed Training: Preview (distractor only).
 - Fine-tuned model deployments: Data Zone Standard is US-only.
 - Guardrails (Foundry): blocking level High blocks low+medium+high; the classic content-filter page words it as a severity threshold where Low is strictest. Questions must say which wording they use.
+
+## Status notes 2026-12-02 (AI-300 / AI-500 registration; full lists in AZURE.md, AI-300 / AI-500 status facts)
+- AI Red Teaming Agent: no longer preview as a whole. Concept page and "Run AI Red Teaming Agent in the cloud" (Foundry SDK,
+  incl. scheduled post-deployment runs) have no preview label (pages updated 2026-11-24); GA overview lists Red teaming GA.
+  Only "Run AI Red Teaming Agent locally" (Azure AI Evaluation SDK) is "(preview)". Key cloud/portal red teaming; local only with a note.
+- Deployments overview (updated 2026-11-17): options are Serverless API (preferred; Foundry resource, no AI hub; Global Standard,
+  Data Zone Standard, Standard, provisioned, batch, developer types) and managed compute (open-source/Hugging Face, partner, NIM,
+  custom models; Foundry project, no hub; Global or Data Zone US/EU; no built-in content filtering). GA overview: Models GA
+  "(see Managed compute in Microsoft Foundry)"; managed compute pages have no preview label (LoRA adapters on managed compute are preview).
+  Published AI-103 Q015205 keys "managed compute is still preview, without an SLA" and Q007251's explanation calls it preview with
+  global-only processing: both need a fix batch.
+- Workflows (Foundry portal) retired 2026-12-01 (GA overview: "Foundry is retiring workflows on December 1, 2026"); prompt flow
+  retires 2027-04-20 (no new development).
