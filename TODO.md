@@ -2,10 +2,10 @@
 
 ## Now (warm start — keep this section current; update it with every merge)
 State 2026-12-02 (main after the GCP-PAA PR). History of every past Now entry: `docs/TODO-LOG.md`.
-- Bank: 47 exams (SAP-C02, DVA-C02 in Archive), ~16,150 unique questions, every exam at or above its pool target; 915 explanation diagrams (AWS, Azure, Google Cloud, Databricks, HashiCorp).
+- Bank: 49 exams (SAP-C02, DVA-C02 in Archive), ~16,600 unique questions, every exam at or above its pool target; 915 explanation diagrams (AWS, Azure, Google Cloud, Databricks, HashiCorp).
 - Tests: `python3 tools/run_tests.py` (~80 s); CI `.github/workflows/tests.yml` on PRs, main and daily. Branch protection (require "tests") must be set by the owner in GitHub settings (API refused from sessions).
 - Guards: qgen refuses a batch block superseded by a later file (`tools/qgen/writers.json`; `--force`); `qgen check`/`lint` warn on old service names and keyed closed features (`_check` in `cues/renames-2026-11.json`, `cues/closed-keys-2026-12.json`); diagrams carry `keyHash` (check.py fails when the key text changes; `dsl.py --confirm QID`).
-- New exams (owner 12-02, in order): GCP-PAA done (275 Q, study 23 days); SC-500 done (250 Q, study 22 days); AI-200 done (250 Q, study 22 days); AI-300 + AI-500 next (branch ai-300-500; owner: add AI-500 now though probably beta, share AI-103 questions, Learn-only sources). GCP-PAA may use the ADK/A2A/MCP/Antigravity hosts (GCP.md).
+- New exams (owner 12-02) all done: GCP-PAA 275, SC-500 250, AI-200 250, AI-300 250 (36 shared from AI-103), AI-500 250 (24 shared; probably beta per Learn: English only, no practice assessment, 100 min assumed — recheck). Each with study plan + glossary. GCP-PAA may use ADK/A2A/MCP/Antigravity hosts (GCP.md).
 - DBX-MLA new version 2026-12-09: switch per `tools/qgen/batches/DBX-MLA/V2.md` (reminder set); 11 AutoML questions kept with a scope note (PR 217).
 - Exam list: only in `data/exam-specs.json` (`name`, `_vendors`); build.py writes the inline blocks, README tables and CSS stamps.
 - Rules (owner 2026-12-01): stems/options use each exam guide's service names; closed-to-new-customer features not keyed for new builds; diagram checked when a key changes.
