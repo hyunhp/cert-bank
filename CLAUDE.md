@@ -13,7 +13,7 @@ generators) must group by `examDomain`/`examTask`, never by `domainCode`/`taskId
 Section filter chips (domain/task, `#exam=X&d=D4&t=T4.1`), per-domain accuracy (localStorage only, not in the bookmark
 backup) and the mock exam "one section only" option read `data/exam-specs.json`, `exam-domains.json` and
 `exam-tasks.json` (English task names; keep it in step with `tools/qgen/tasks.json`).
-Exam list (one source, owner 2026-12-01): `exam-specs.json` gives each exam `name`, `vendor`, `level` (and `lastDay`); key
+Exam list (one source, owner 2026-12-01): `exam-specs.json` gives each exam `name`, `vendor`, `level` (and `lastDay`; `estimated` = which of `questions`/`minutes` are our assumptions, not vendor-published); key
 order = display order inside each vendor tab and level; `_vendors` = vendor tabs in order. `build.py` writes the
 `// <exam-list>` block (`EXAM_LIST`, `LAST_DAY`, `VENDORS`) inline in index.html and study.html (no extra request before the
 picker paints; never edit it by hand) and `?v=` stamps on `assets/site.css`/`chrome.css` in every page; site_test fails when stale.
