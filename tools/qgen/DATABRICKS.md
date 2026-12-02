@@ -81,16 +81,18 @@ Writing rules (in addition to the DBX-DEA ones above):
 - Overlap: DBX-DEA owns Auto Loader, COPY INTO, Jobs, Delta basics and Unity Catalog grants at engineer depth. Read its published questions first (grep data/DBX-DEA.json) and ask the analyst-side decision.
 
 ## DBX-MLA Databricks Certified Machine Learning Associate (added 2026-11-08)
-Sources: https://www.databricks.com/learn/certification/machine-learning-associate and the guide
-https://www.databricks.com/sites/default/files/2026-10/Databricks-Certified-Machine-Learning-Associate-Exam-Guide-August-2026.pdf
-(file name says August 2026 but the guide text is dated March 1, 2025 for publication and update, read 2026-11-08: its wording is older than the docs; docs win).
+Sources: https://www.databricks.com/learn/certification/machine-learning-associate and the transition guide
+https://www.databricks.com/sites/default/files/2026-11/Databricks-Certified-Machine-Learning-Associate-Transition-Exam-Guide-Dec-9-2026.pdf
+(guide updated 2026-11-10, re-read 2026-12-02; covers the version live to 2026-12-08 and the new version live from 2026-12-09 in Webassessor; this bank follows
+the new version from 2026-12-09, switch plan and old -> new task map in `batches/DBX-MLA/V2.md`; the earlier August-2026 file URL is gone from the exam page).
+Its wording is older than the docs in places; docs win.
 
 | Item | Value |
 |---|---|
-| Questions | 48 scored multiple-choice and multiple-selection (+ up to 10 unscored), 90 min, USD 200, valid 2 years, English/Japanese/pt-BR/Korean |
+| Questions | 45 scored multiple-choice and multiple-selection (+ up to 10 unscored), 90 min, USD 200, valid 2 years, English only (other languages to follow); the version to 2026-12-08 had 48 and EN/JA/pt-BR/KO |
 | Pass mark | Not published. `passMarkUnpublished: true`; the mock aims at 80% |
-| Sections | D1 Databricks Machine Learning 38%, D2 Data Processing 19%, D3 Model Development 31%, D4 Model Deployment 12% |
-| Tasks | 48 (`data/exam-tasks.json`): 1.1-1.18, 2.1-2.9, 3.1-3.15, 4.1-4.6 (one per outline bullet) |
+| Sections | D1 Databricks Machine Learning 36%, D2 Data Processing 20%, D3 Model Development 31%, D4 Model Deployment and Monitoring 13% (from 2026-12-09; was 38/19/31/12 with D4 "Model Deployment") |
+| Tasks | 55 (`data/exam-tasks.json`, one per outline bullet; existing codes kept, V2.md option B): 1.1-1.2, 1.5-1.20, 2.1-2.9, 3.1-3.19, 4.1-4.9. T1.3/T1.4 (AutoML) dropped: their 11 questions stay with an exam scope note and no task chip. T3.5 is now Optuna distributed tuning (was Hyperopt fmin), T4.4 says Lakeflow pipelines (was Delta Live Tables) |
 | Format | The guide says multiple-selection exists: unlike DBX-DEA/DEP/DAA, about 15% of the bank is "(Select TWO)" |
 
 Writing rules (in addition to the DBX-DEA ones above):
@@ -98,12 +100,14 @@ Writing rules (in addition to the DBX-DEA ones above):
 - Names change: check the docs for the current name before keying. Likely traps: workspace Feature Store (legacy) vs feature tables in Unity Catalog (current feature engineering); workspace model registry (legacy) vs Unity Catalog models with aliases (stages are legacy); "Delta Live Tables" is now Lakeflow Spark Declarative Pipelines; online tables / online feature stores have changed (check the banner); Mosaic AI Model Serving; Hyperopt status on recent ML runtimes (docs list Optuna, Ray Tune, Hyperopt: verify before keying); MLflow 3 vs MLflow 2 API differences.
 - Nothing preview, beta or deprecated in keys (check each docs page banner). Where the guide asks about a legacy item (workspace registry, Hyperopt), key the documented current comparison and say in G: what is legacy. No prices, DBU rates, limits or runtime versions.
 - Spark ML and scikit-learn facts (estimators/transformers, pipelines, CrossValidator, metrics) come from spark.apache.org and scikit-learn docs where reachable; math facts (bias-variance, metrics, number of models in grid x folds) are generally accepted definitions.
+- Guide names from 2026-12-09: "Lakeflow pipelines" (task 4.4; was Delta Live Tables), "Databricks Data profiling" (task 4.7), "Optuna" (task 3.5); AutoML and Hyperopt `fmin` are off the outline (Hyperopt only as a legacy distractor).
 - Overlap: DBX-DEA has Unity Catalog, Jobs and Delta basics; DBX-DAA has SQL analysis. Test the ML decision, not platform trivia. AWS MLA-C02 shares ML concepts, not products.
 
 ## DBX-MLP Databricks Certified Machine Learning Professional (added 2026-11-08)
 Sources: https://www.databricks.com/learn/certification/machine-learning-professional and the guide
-https://www.databricks.com/sites/default/files/2026-10/databricks-certified-machine-learning-professional-exam-guide-august-2026.pdf
-(guide text dated 2025-09-30 for publication and update although the file name says August 2026, read 2026-11-08; docs win over older guide wording).
+https://www.databricks.com/sites/default/files/2026-10/databricks-certified-machine-learning-professional-exam-guide-august.pdf
+(moved: the earlier `...-august-2026.pdf` URL returns 404; the exam page links this one, checked 2026-12-02, same content: published and updated 2025-09-30,
+first read 2026-11-08; docs win over older guide wording).
 
 | Item | Value |
 |---|---|
@@ -119,7 +123,7 @@ Writing rules (in addition to the DBX-DEA and DBX-MLA ones above):
 - Key only what the docs page shows today: Optuna with `MlflowSparkStudy` (docs page "Hyperparameter tuning with Optuna"), Ray on Databricks, Hyperopt is only a comparison distractor (not on the guide); route optimization and served-entity traffic split for rollouts; `mlflow.deployments` client `predict` vs REST (not `ai_query`, which is SQL batch). Point-in-time joins (timeseries keys), on-demand features (Python UDFs registered in Unity Catalog) and feature serving come from the Feature Store pages.
 - Statistical drift tests, calibration/log loss, bias-variance and Spark ML definitions are generally accepted math: no doc needed, but name the exact Lakehouse Monitoring drift metric only after checking the "drift metrics table" in the data profiling docs.
 - Nothing preview, beta or deprecated in keys. No prices, DBU rates, limits or runtime versions.
-- Overlap: DBX-MLA owns AutoML, UC feature table basics, MLflow basics, aliases and basic serving. Read its published questions first (grep data/DBX-MLA.json) and ask the professional decision, not the associate recall.
+- Overlap: DBX-MLA owns UC feature table basics, MLflow basics and autologging, aliases, basic serving, and (from 2026-12-09) Data profiling drift/custom-metric basics and the deploy code vs deploy model choice at associate depth. Read its published questions first (grep data/DBX-MLA.json) and ask the professional decision, not the associate recall.
 - Preview/Beta check (docs pages, 2026-11-08): Optuna page, Ray on Databricks index, route optimization, serve-multiple-models, online feature stores and bundle resources show no Preview/Beta label. Online Feature Stores are now created as Lakebase Autoscaling projects. Lakebase page lists some items as Public Preview (Postgres changes as Delta): not needed here. Note the fetch tool keeps banner labels (it showed "Beta"/"Legacy" on other pages), so absence means no banner.
 
 ## DBX-GAI Databricks Certified Generative AI Engineer Associate (added 2026-11-08)

@@ -70,7 +70,7 @@ Amazon Web Services, Palantir Technologies, Microsoft, Google, Databricks, Hashi
 |  |  | GCP-PSE Professional Cloud Security Engineer | 335 | 23 |
 | Databricks | Associate | DBX-DEA Data Engineer Associate | 285 | 20 |
 |  |  | DBX-DAA Data Analyst Associate | 285 | 17 |
-|  |  | DBX-MLA Machine Learning Associate | 331 | 19 |
+|  |  | DBX-MLA Machine Learning Associate | 331 | 21 |
 |  |  | DBX-GAI Generative AI Engineer Associate | 285 | 19 |
 |  |  | DBX-CEA Context Engineer Associate | 285 | 16 |
 |  |  | DBX-ASD Associate Developer for Apache Spark | 285 | 17 |
