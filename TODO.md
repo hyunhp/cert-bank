@@ -2,10 +2,10 @@
 
 ## Now (warm start — keep this section current; update it with every merge)
 State 2026-12-02 (main after the GCP-PAA PR). History of every past Now entry: `docs/TODO-LOG.md`.
-- Bank: 45 exams (SAP-C02, DVA-C02 in Archive), ~15,650 unique questions, every exam at or above its pool target; 915 explanation diagrams (AWS, Azure, Google Cloud, Databricks, HashiCorp).
+- Bank: 46 exams (SAP-C02, DVA-C02 in Archive), ~15,900 unique questions, every exam at or above its pool target; 915 explanation diagrams (AWS, Azure, Google Cloud, Databricks, HashiCorp).
 - Tests: `python3 tools/run_tests.py` (~80 s); CI `.github/workflows/tests.yml` on PRs, main and daily. Branch protection (require "tests") must be set by the owner in GitHub settings (API refused from sessions).
 - Guards: qgen refuses a batch block superseded by a later file (`tools/qgen/writers.json`; `--force`); `qgen check`/`lint` warn on old service names and keyed closed features (`_check` in `cues/renames-2026-11.json`, `cues/closed-keys-2026-12.json`); diagrams carry `keyHash` (check.py fails when the key text changes; `dsl.py --confirm QID`).
-- New exams (owner 12-02, in order): GCP-PAA done (275 Q, study 23 days); SC-500 registering (drafts in session scratchpad `newexams/`), then AI-200, AI-300, AI-500. GCP-PAA may use the ADK/A2A/MCP/Antigravity hosts (GCP.md).
+- New exams (owner 12-02, in order): GCP-PAA done (275 Q, study 23 days); SC-500 done (250 Q, study 22 days); AI-200 in progress (branch ai-200), then AI-300, AI-500. GCP-PAA may use the ADK/A2A/MCP/Antigravity hosts (GCP.md).
 - DBX-MLA new version 2026-12-09: switch per `tools/qgen/batches/DBX-MLA/V2.md` (reminder set); 11 AutoML questions kept with a scope note (PR 217).
 - Exam list: only in `data/exam-specs.json` (`name`, `_vendors`); build.py writes the inline blocks, README tables and CSS stamps.
 - Rules (owner 2026-12-01): stems/options use each exam guide's service names; closed-to-new-customer features not keyed for new builds; diagram checked when a key changes.

@@ -57,7 +57,7 @@ affiliated with Amazon Web Services, Palantir Technologies, Microsoft, Google, D
 |  |  | DP-900 Azure Data Fundamentals | 285 | 14 |
 |  | Associate | AZ-104 Azure Administrator – Associate | 310 | 32 |
 |  |  | AI-103 Azure AI Apps and Agents Developer – Associate | 303 | 20 |
-|  |  | SC-500 Cloud and AI Security Engineer – Associate | 250 | – |
+|  |  | SC-500 Cloud and AI Security Engineer – Associate | 250 | 22 |
 |  | Expert | AZ-305 Azure Solutions Architect – Expert | 311 | 22 |
 | Google Cloud | Foundational | GCP-CDL Cloud Digital Leader | 338 | 15 |
 |  |  | GCP-GAIL Generative AI Leader | 340 | 15 |
