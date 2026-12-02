@@ -42,3 +42,8 @@ Hot spots (single owner): decomposition b01; state tiers and compute b02; contex
 errors b04; orchestration patterns, caching and middleware b05; context failures and rate limits b06; reliability and cost
 monitoring b07; agent identity and Key Vault b08; guardrail points b09; release methods b10.
 Waves (about 4 writers at a time, after AI-300 b08 is ingested): b01, b02, b03, b04; then b05, b06, b07, b08; then b09, b10.
+
+## Change 2026-12-02 (coordinator)
+qgen header sharing (`+AI-500:D3`) gives no task in the target exam, so AI-300 b08 does NOT share into AI-500.
+AI-500 b07 writes the 8 agent/system-scope evaluation and tracing questions itself (b07 = T3.3 15 + T3.1 8 = 23),
+on different scenarios from AI-300 b08. New AI-500 total: 226 + 24 shared = 250.

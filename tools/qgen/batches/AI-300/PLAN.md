@@ -38,3 +38,6 @@ Totals new: D1 47, D2 74, D3 52, D4 17, D5 24 = 214; with 36 shared = 250. Selec
 Hot spots (single owner): GitHub Actions + Bicep b02; MLflow tracking b03 (registration b04); model monitoring b04;
 endpoints and safe rollout b05; Foundry roles b06; deployment options b07; evaluators and tracing b08; fine-tuning b09.
 Waves (about 4 writers at a time): b01, b02, b03, b04; then b05, b06, b07, b08; then b09.
+
+## Change 2026-12-02 (coordinator)
+b08 writes no `+AI-500` header shares (no task mapping in the target exam); AI-500 b07 covers its own agent-scope evaluation/tracing.
