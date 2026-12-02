@@ -9,7 +9,7 @@ affiliated with Amazon Web Services, Palantir Technologies, Microsoft, Google, D
 
 | | What it is | Link |
 |---|---|---|
-| **Question Bank** | <!-- bank:total -->15,900+ original multiple-choice questions<!-- /bank:total --> with detailed explanations | [Open](https://hyunhp.github.io/cert-bank/) |
+| **Question Bank** | <!-- bank:total -->16,100+ original multiple-choice questions<!-- /bank:total --> with detailed explanations | [Open](https://hyunhp.github.io/cert-bank/) |
 | **Study Guide** | A day-by-day study plan per exam: key concepts, what the exam looks for, two check questions and a one-line recap | [Open](https://hyunhp.github.io/cert-bank/study.html) |
 
 ## How to use
@@ -58,6 +58,7 @@ affiliated with Amazon Web Services, Palantir Technologies, Microsoft, Google, D
 |  | Associate | AZ-104 Azure Administrator – Associate | 310 | 32 |
 |  |  | AI-103 Azure AI Apps and Agents Developer – Associate | 303 | 20 |
 |  |  | SC-500 Cloud and AI Security Engineer – Associate | 250 | 22 |
+|  |  | AI-200 Azure AI Cloud Developer – Associate | 250 | 22 |
 |  | Expert | AZ-305 Azure Solutions Architect – Expert | 311 | 22 |
 | Google Cloud | Foundational | GCP-CDL Cloud Digital Leader | 338 | 15 |
 |  |  | GCP-GAIL Generative AI Leader | 340 | 15 |

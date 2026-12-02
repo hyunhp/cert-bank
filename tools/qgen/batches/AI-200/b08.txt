@@ -1,0 +1,693 @@
+# AI-200 D4 T4.1 Implement secure Azure solutions: Key Vault for developers (SecretClient, DefaultAzureCredential and managed identity mechanics, versions, rotation, RBAC data roles, soft delete, caching) and Azure App Configuration (labels, selectors, refresh with a sentinel, feature flags and targeting, Key Vault references, snapshots, data roles) with the Python provider.
+# src: https://learn.microsoft.com/en-us/credentials/certifications/resources/study-guides/ai-200
+# src: https://learn.microsoft.com/en-us/azure/developer/python/sdk/authentication/credential-chains
+# src: https://learn.microsoft.com/en-us/azure/developer/python/sdk/authentication/user-assigned-managed-identity
+# src: https://learn.microsoft.com/en-us/azure/developer/python/sdk/authentication/local-development-dev-accounts
+# src: https://learn.microsoft.com/en-us/python/api/azure-identity/azure.identity.defaultazurecredential
+# src: https://learn.microsoft.com/en-us/python/api/overview/azure/identity-readme
+# src: https://learn.microsoft.com/en-us/azure/key-vault/secrets/quick-create-python
+# src: https://learn.microsoft.com/en-us/python/api/azure-keyvault-secrets/azure.keyvault.secrets.secretclient
+# src: https://learn.microsoft.com/en-us/azure/key-vault/general/rbac-guide
+# src: https://learn.microsoft.com/en-us/azure/key-vault/general/access-control-default
+# src: https://learn.microsoft.com/en-us/azure/key-vault/secrets/tutorial-rotation
+# src: https://learn.microsoft.com/en-us/azure/key-vault/secrets/tutorial-rotation-dual
+# src: https://learn.microsoft.com/en-us/azure/event-grid/event-schema-key-vault
+# src: https://learn.microsoft.com/en-us/azure/key-vault/keys/how-to-configure-key-rotation
+# src: https://learn.microsoft.com/en-us/azure/key-vault/general/soft-delete-overview
+# src: https://learn.microsoft.com/en-us/azure/key-vault/general/overview-throttling
+# src: https://learn.microsoft.com/en-us/azure/key-vault/secrets/secrets-best-practices
+# src: https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-key-value
+# src: https://learn.microsoft.com/en-us/azure/azure-app-configuration/quickstart-python-provider
+# src: https://learn.microsoft.com/en-us/azure/azure-app-configuration/reference-python-provider
+# src: https://learn.microsoft.com/en-us/azure/azure-app-configuration/enable-dynamic-configuration-python
+# src: https://learn.microsoft.com/en-us/azure/azure-app-configuration/quickstart-feature-flag-python
+# src: https://learn.microsoft.com/en-us/azure/azure-app-configuration/feature-management-python-reference
+# src: https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-targetingfilter
+# src: https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-feature-management
+# src: https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-snapshots
+# src: https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-rbac
+# src: https://learn.microsoft.com/en-us/azure/azure-app-configuration/use-key-vault-references-dotnet-core
+# src: https://learn.microsoft.com/en-us/azure/azure-monitor/platform/activity-log
+# src: https://learn.microsoft.com/en-us/azure/key-vault/secrets/about-secrets
+
+@ AI-200 D4 T4.1 advanced troubleshooting
+S: A developer runs a Python RAG ingestion script on her laptop. It creates `SecretClient(vault_url=..., credential=DefaultAzureCredential())`, and she has run `az login` with her own account, which holds Key Vault Secrets User on the vault. Every `get_secret` call fails with 403 Forbidden. Debug logging of the `azure.identity` logger shows "DefaultAzureCredential acquired a token from EnvironmentCredential". Her shell profile still exports `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_CLIENT_SECRET` from an old test project. What should she do so the script runs as her own account?
+A: Remove the three variables from her shell, or set `AZURE_TOKEN_CREDENTIALS` to `AzureCliCredential`, so the chain uses her Azure CLI sign-in
+B: Grant her own account Key Vault Secrets Officer on the vault, because reading a secret through the SDK also needs the set permission
+C: Run `az login` again with the `--use-device-code` option, so the Azure CLI token takes precedence over every other credential in the chain
+D: Pass `exclude_managed_identity_credential=True` to DefaultAzureCredential, because the managed identity endpoint answers before the Azure CLI
+K: A
+G: ## DefaultAzureCredential is an ordered chain
+`DefaultAzureCredential` tries credentials in a fixed order and stops at the first one that returns a token. In the Python library the order starts with:
+1. **Environment** (`EnvironmentCredential`): a service principal described by environment variables such as `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_CLIENT_SECRET`
+2. Workload Identity
+3. Managed Identity
+4. ... then developer tools: Visual Studio Code, **Azure CLI**, Azure PowerShell, Azure Developer CLI
+So a complete set of service principal variables wins over `az login`, no matter which account is signed in to the CLI.
+## Seeing and steering the chain
+- Set the `azure.identity` logger to `DEBUG` to see each credential fail or succeed ("DefaultAzureCredential acquired a token from ...").
+- The `AZURE_TOKEN_CREDENTIALS` environment variable narrows the chain: `dev` keeps only developer tools, `prod` only deployed-service credentials, and a credential name such as `AzureCliCredential` keeps just that one (azure-identity 1.24.0 or later for names).
+Learn also warns that environment variables changed at system level silently change what `DefaultAzureCredential` does, which is exactly this case.
+W: A=Remove the variables or pin the chain: without the service principal variables, `EnvironmentCredential` is unavailable and the chain falls through to `AzureCliCredential`, her account. Setting `AZURE_TOKEN_CREDENTIALS=AzureCliCredential` reaches the same result by reducing the chain to that one credential.
+X: B=Secrets Officer for her account: her account isn't the caller at all; the token belongs to the old service principal. Learn's role for reading secret values is Key Vault Secrets User, and her account already has it.
+C=Signing in again: the CLI token is only tried after `EnvironmentCredential` has failed. A fresh `az login` doesn't move the CLI ahead of the environment credential in the chain.
+D=Excluding managed identity: the log shows the token came from `EnvironmentCredential`, which sits before managed identity. On a laptop managed identity fails anyway, so excluding it changes nothing about who signs in.
+T: DefaultAzureCredential uses the first credential that works, and service principal environment variables come before `az login`; remove them or narrow the chain with `AZURE_TOKEN_CREDENTIALS`.
+V: Azure Key Vault, Azure Identity library
+
+@ AI-200 D4 T4.1 applied use-case
+S: A Python app in Azure Container Apps calls `DefaultAzureCredential()` with no arguments to read Key Vault secrets. The app has a system-assigned identity and one user-assigned identity, and only the user-assigned identity holds Key Vault Secrets User. Without changing code, how do you make the credential use the user-assigned identity?
+A: Add the environment variable `AZURE_CLIENT_ID` set to the user-assigned identity's client ID
+B: Add the environment variable `AZURE_TENANT_ID` set to the tenant of the user-assigned identity
+C: Add the environment variable `AZURE_TOKEN_CREDENTIALS` set to `prod` to skip developer tools
+D: Add the environment variable `AZURE_CLIENT_SECRET` holding a secret of the user-assigned identity
+K: A
+G: ## System-assigned or user-assigned
+A resource can carry one system-assigned identity (created with the resource, deleted with it) and any number of user-assigned identities (standalone resources you attach). When several are present, the code has to say which one it wants, otherwise the system-assigned identity is used.
+## How DefaultAzureCredential picks a managed identity
+The Python API reference for `DefaultAzureCredential` says its `managed_identity_client_id` parameter is "the client ID of a user-assigned managed identity. Defaults to the value of the environment variable `AZURE_CLIENT_ID`, if any. If not specified, a system-assigned identity will be used."
+So two equivalent fixes exist:
+- in code: `DefaultAzureCredential(managed_identity_client_id="<client-id>")`, or `ManagedIdentityCredential(client_id="<client-id>")`
+- without code: set `AZURE_CLIENT_ID` on the app
+Setting only `AZURE_CLIENT_ID` doesn't make `EnvironmentCredential` succeed, because a service principal also needs a tenant and a secret or certificate; the chain moves on to managed identity with that client ID.
+W: A=AZURE_CLIENT_ID: the managed identity part of the chain reads this variable as the client ID of the user-assigned identity, so the token is issued for the identity that has the Key Vault role.
+X: B=AZURE_TENANT_ID: a tenant ID doesn't select an identity. Both identities live in the same tenant, and without a client ID the system-assigned identity is still used.
+C=AZURE_TOKEN_CREDENTIALS=prod: this only removes developer-tool credentials from the chain. Managed identity still runs with no client ID and so still picks the system-assigned identity.
+D=AZURE_CLIENT_SECRET: managed identities have no client secrets you can create or read; Azure handles their tokens. The variable belongs to the service principal flow of `EnvironmentCredential`.
+T: With several managed identities, DefaultAzureCredential uses the system-assigned one unless a user-assigned client ID is given in code or through `AZURE_CLIENT_ID`.
+V: Azure Key Vault, Azure Container Apps, Managed identities for Azure resources
+
+@ AI-200 D4 T4.1 advanced tradeoff
+S: A Python API in Azure Container Apps has one user-assigned managed identity and uses `DefaultAzureCredential(managed_identity_client_id=...)` with that identity's client ID for Key Vault. After a platform engineer added service principal variables to the shared base image for a test, the API silently started calling Key Vault as that service principal. The team wants the hosted API to use only its managed identity, while local runs on developer laptops keep working after `az login`. Which two changes follow Learn's guidance? (Select TWO)
+A: In Azure, create `ManagedIdentityCredential(client_id=...)` with the identity's client ID and pass it to `SecretClient` instead of the chain
+B: In Azure, set the environment variable `AZURE_TOKEN_CREDENTIALS` to `ManagedIdentityCredential`, which reduces the chain to that one credential
+C: In Azure, pass `exclude_workload_identity_credential=True`, so DefaultAzureCredential goes straight to the managed identity of the container
+D: In Azure, set the `azure.identity` logger to DEBUG level, so the chain stops at the first credential that is logged as available
+E: In Azure, replace the chain with `ChainedTokenCredential(EnvironmentCredential(), ManagedIdentityCredential())` to keep a fallback
+K: A,B
+G: ## Why Learn recommends a specific credential in production
+`DefaultAzureCredential` is convenient for local development, but Learn's usage guidance lists three costs once the app is deployed:
+- **Debugging**: when it fails, you have to turn on logging to see which credential was tried.
+- **Performance**: credentials that can't work in that environment are still tried first.
+- **Unpredictable behavior**: the chain reads environment variables, so someone who adds or changes them on the host changes how every app on it signs in.
+Learn's advice: in Azure, replace it with a specific credential such as `ManagedIdentityCredential`; locally, `DefaultAzureCredential` (or a developer-tool credential) is fine.
+## Narrowing without code changes
+The environment variable `AZURE_TOKEN_CREDENTIALS` accepts `dev`, `prod` or a single credential name (for example `ManagedIdentityCredential`, azure-identity 1.24.0 or later). Set only in the hosted app, it pins the chain there and leaves laptops untouched.
+## Why the explicit client ID matters
+The API reference says `managed_identity_client_id` "defaults to the value of the environment variable `AZURE_CLIENT_ID`, if any". The stray service principal variables include `AZURE_CLIENT_ID`, so a chain that relied on that default would now ask for a managed identity token with the service principal's client ID. Passing the identity's client ID in code (as this app does) or using `ManagedIdentityCredential(client_id=...)` keeps the right identity.
+W: A=ManagedIdentityCredential in Azure: a specific credential never looks at service principal variables, so the hosted app can only authenticate as its managed identity, as Learn recommends for deployed apps.
+B=AZURE_TOKEN_CREDENTIALS=ManagedIdentityCredential: the chain shrinks to managed identity in the container only, using the client ID passed in code, so `EnvironmentCredential` and the stray variables are skipped there while laptops keep the full chain and `az login`.
+X: C=Exclude workload identity: `EnvironmentCredential` still comes first in the chain, so the service principal variables still win. Only the second credential is removed.
+D=DEBUG logging: logging shows which credential succeeded; it doesn't change the order or stop the chain early. It helps diagnose the problem, not prevent it.
+E=ChainedTokenCredential with EnvironmentCredential first: this rebuilds the same weakness by hand. The environment credential succeeds with the stray variables before managed identity is ever tried.
+T: In Azure, use a specific credential (ManagedIdentityCredential) or pin the chain with `AZURE_TOKEN_CREDENTIALS`, so environment changes can't switch the app's identity.
+V: Azure Key Vault, Azure Container Apps, Azure Identity library
+
+@ AI-200 D4 T4.1 applied troubleshooting
+S: A Python worker uses `DefaultAzureCredential` to read secrets from Key Vault. In one environment it authenticates as an unexpected identity, and nobody can tell which credential in the chain returned the token. What is the quickest way to find out from the app itself?
+A: Set the `azure.identity` logger to DEBUG with a handler and read which credential acquired the token
+B: Read the vault's activity log, which lists the credential class each SDK client used to sign in
+C: Inspect the `SecretClient.vault_url` property, which reports the credential type behind the last call
+D: Set `AZURE_TOKEN_CREDENTIALS` to `dev`, which prints the whole credential chain when the app starts
+K: A
+G: ## Debugging a chained credential
+A chained credential tries several credentials in turn, so a failure or a surprise identity doesn't tell you which link was used. Learn's "Debug a chained credential" section shows the fix:
+```
+logger = logging.getLogger("azure.identity")
+logger.setLevel(logging.DEBUG)
+logger.addHandler(logging.StreamHandler(stream=sys.stdout))
+```
+The output then lists each attempt, for example `EnvironmentCredential.get_token failed ...`, `ManagedIdentityCredential.get_token failed ...`, `AzureCliCredential.get_token succeeded`, and finally `DefaultAzureCredential acquired a token from AzureCliCredential`.
+Learn warns that DEBUG output can include client, tenant and object IDs, so keep it out of shared production logs.
+W: A=azure.identity logger at DEBUG: the library logs every credential it tries and names the one that acquired the token, which answers the question directly from the app.
+X: B=Vault activity log: Learn says the activity log records management (control-plane) operations such as changing an access policy; data-plane operations such as getting a secret go to resource logs, which need a diagnostic setting. No log names the SDK credential class the app used.
+C=SecretClient.vault_url: this property is just the vault URL you passed in. The client keeps no readable record of which credential type produced its token.
+D=AZURE_TOKEN_CREDENTIALS=dev: this value removes the deployed-service credentials from the chain and changes behavior; it doesn't print anything about the chain.
+T: To see which credential DefaultAzureCredential used, turn on DEBUG logging for the `azure.identity` logger.
+V: Azure Key Vault, Azure Identity library
+
+@ AI-200 D4 T4.1 applied use-case
+S: An evaluation job must re-run last month's benchmark with exactly the API key that was active then, although the secret `eval-api-key` has since been rotated twice. The job already knows the old version ID. Which Python call returns that value?
+A: `client.get_secret("eval-api-key", "<version-id>")`, which returns that one version's value
+B: `client.get_secret("eval-api-key")`, because Key Vault returns the oldest enabled version by default
+C: `client.list_properties_of_secret_versions("eval-api-key")`, which returns each version with its value
+D: `client.begin_recover_deleted_secret("eval-api-key")`, which restores a version that rotation replaced
+K: A
+G: ## Secrets are versioned
+Every `set_secret` on an existing name creates a new **version**; the older versions stay in the vault. Each version has a system-generated 32-character ID, and the object identifier looks like
+`https://<vault>.vault.azure.net/secrets/<name>/<version>`.
+An identifier without the version always means the latest version.
+## Reading a specific version in Python
+`SecretClient.get_secret(name, version=None)`: "Version of the secret to get. If unspecified, gets the latest version."
+- `get_secret("eval-api-key")` gives today's key.
+- `get_secret("eval-api-key", "3f1c...")` gives the exact key a past run used, which is useful for reproducing a result or debugging an old failure (as long as that version is still enabled).
+W: A=get_secret with a version: passing the version ID addresses exactly that version, so the job gets the key that was current last month.
+X: B=get_secret without a version: the default is the latest version, not the oldest. The job would run with today's key.
+C=list_properties_of_secret_versions: Learn says list items don't include secret values; it returns properties such as IDs and dates only. The value still has to be fetched with `get_secret`.
+D=begin_recover_deleted_secret: recovery applies to a secret that was deleted and is in the soft-deleted state. Rotation doesn't delete anything; it only adds versions.
+T: `get_secret(name)` returns the latest version; pass a version ID to read an exact earlier version.
+V: Azure Key Vault
+
+@ AI-200 D4 T4.1 applied use-case
+S: A pipeline accidentally printed an older version of the secret `search-admin-key` into a build log. The current version must keep working for the app, but nobody should be able to read the leaked version any more. Which SDK call does this?
+A: `update_secret_properties("search-admin-key", "<leaked-version>", enabled=False)` for that version
+B: `begin_delete_secret("search-admin-key")`, then recreate the secret with only the current value
+C: `set_secret("search-admin-key", "<current-value>")`, which overwrites and removes earlier versions
+D: `purge_deleted_secret("search-admin-key")` on the leaked version while the latest stays active
+K: A
+G: ## Properties vs values
+`SecretClient` separates two kinds of change:
+- `set_secret(name, value)` writes a **value** and always creates a new version.
+- `update_secret_properties(name, version=None, enabled=..., tags=..., expires_on=...)` changes **attributes** of one version without touching its value. If `version` is omitted, the latest version is updated.
+Learn's secret attributes: `enabled` "specifies whether the secret data can be retrieved". Setting `enabled=False` on a single version blocks reads of that version while the other versions stay as they are.
+## Deleting is all or nothing
+`begin_delete_secret` deletes **all versions** of the secret. With soft delete on, the name stays reserved until the secret is recovered or purged, so you can't simply recreate it. `purge_deleted_secret` works only on a secret that is already deleted.
+A leaked credential should also be revoked at its source (here, regenerate the leaked key in the service), because disabling the version in Key Vault doesn't invalidate the copy in the log.
+W: A=Disable the leaked version: `update_secret_properties` with that version ID and `enabled=False` blocks reads of only that version, and the latest version keeps serving the app.
+X: B=Delete and recreate: deletion removes every version, including the current one, so the app breaks, and soft delete then blocks reusing the name until the secret is recovered or purged.
+C=set_secret: writing a value adds a new version; it never overwrites or removes earlier versions, so the leaked one stays readable.
+D=purge_deleted_secret: purge applies to a whole deleted secret, not to one version of a live secret. The call fails because the secret isn't in the deleted state.
+T: Disable a single secret version with `update_secret_properties(..., version, enabled=False)`; deleting a secret removes all its versions.
+V: Azure Key Vault
+
+@ AI-200 D4 T4.1 advanced troubleshooting
+S: A team stores a third-party embedding API key as the secret `embed-key` and follows Learn's rotation tutorial for one set of credentials: an Event Grid subscription on the vault for `Microsoft.KeyVault.SecretNearExpiry` triggers a function app that creates a new key at the provider and adds it as a new secret version. Months later the key has never been rotated, and the function's invocation history is empty. The subscription and the function are healthy. What is the most likely cause?
+A: The secret was created without an expiration date, so Key Vault never reaches the point at which it raises a near-expiry event
+B: The function app's identity lacks Key Vault Secrets Officer, so Event Grid refuses to deliver events to an endpoint that can't write secrets
+C: Near-expiry events are published only for keys that have a key rotation policy, so a secret never produces this event type at all
+D: The subscription must use the CloudEvents schema, because Key Vault doesn't publish its events in the Event Grid schema to function apps
+K: A
+G: ## Event-driven secret rotation
+Key Vault can't regenerate a third-party password by itself, so Learn's rotation tutorials use events:
+1. Thirty days before the **expiration date** of a secret, Key Vault publishes `Microsoft.KeyVault.SecretNearExpiry` to Event Grid.
+2. Event Grid calls the subscribed function app.
+3. The function creates a new credential at the provider and writes it to Key Vault as a new version (with a new expiration date, so the cycle repeats).
+## The expiration date drives everything
+The tutorial creates the secret with `--expires` and tags such as `ValidityPeriodDays`. A secret with no expiration date never becomes "near expiry", so the first event is never raised and the function never runs. The other secret events are `SecretNewVersionCreated` and `SecretExpired`; keys have their own `KeyNearExpiry`, whose timing a key rotation policy can set.
+W: A=No expiration date: the event is defined relative to the current version's expiration date. Without one, nothing ever triggers, which matches an empty invocation history with a healthy subscription.
+X: B=Secrets Officer missing: the function's identity needs a role to write the new version, but Event Grid doesn't check that before delivery. A missing role would show failed invocations, not none.
+C=Only for keys with a policy: Key Vault publishes `SecretNearExpiry` for secrets too; Learn's tutorials are built on it. Key rotation policies are a separate feature for cryptographic keys.
+D=CloudEvents schema required: Key Vault events are documented in both the CloudEvents and the Event Grid schema, and function apps accept either. The schema doesn't decide whether an event is raised.
+T: SecretNearExpiry fires 30 days before a secret's expiration date, so event-driven rotation only works for secrets that have an expiration date set.
+V: Azure Key Vault, Azure Event Grid, Azure Functions
+
+@ AI-200 D4 T4.1 advanced tradeoff
+S: A document-ingestion service reads a database login's password from Key Vault. Rotation uses the single-credential pattern: a function writes a new secret version and then changes the password on the server. Learn warns that between those two steps the stored secret can't authenticate, and the team has seen failed jobs in that window. The data service also supports two active access keys. Which change removes the outage window?
+A: Switch to the two-credential pattern: store both keys as alternating secret versions and regenerate only the key that isn't the latest version
+B: Keep one credential but run the rotation function hourly on a timer, so the window between the two steps stays shorter than a minute
+C: Keep one credential and enable purge protection on the vault, so the previous secret version stays readable until the new password is applied
+D: Keep one credential and also subscribe the function to SecretNewVersionCreated, so the server update runs before the new version is written
+K: A
+G: ## Single-credential rotation has a gap
+With one password, rotation must do two things that can't happen at the same instant: change the value in Key Vault and change it on the server. Learn's single-credential tutorial says: "There can be a lag between steps 3 and 4. During that window, the secret in Key Vault can't authenticate".
+## Two-credential rotation
+Services with two keys (Learn's example is a storage account with `key1` and `key2`) allow a zero-downtime design:
+- Both keys are valid at all times.
+- Key Vault stores them as versions of the same secret, alternating, with a tag such as `CredentialId=key1`.
+- On `SecretNearExpiry`, the function regenerates the **alternate** key (the one that isn't the latest version) and stores it as the new latest version.
+Apps that read the latest version keep working, because the key they hold isn't the one being regenerated; Learn says this "gives the application a full rotation cycle to pick up the newly regenerated key". Learn's own first choice is still Microsoft Entra authentication with a managed identity, which removes the key entirely.
+W: A=Two-credential pattern: the key in use is never the one being changed, so there is no moment when the latest secret version is invalid, which removes the outage window.
+X: B=Rotate every hour: running more often makes the gap occur more often. The lag between writing the secret and updating the server is still there in every run.
+C=Purge protection: purge protection only stops permanent deletion of deleted objects. Old versions are already readable; the problem is that the server rejects the new password until it is updated.
+D=Subscribe to SecretNewVersionCreated: that event fires after the new version exists, so it can't run anything before the write. The two steps still happen one after the other.
+T: When a service has two valid keys, rotate the alternate key each cycle so the key in use always works; single-credential rotation always has a short gap.
+V: Azure Key Vault, Azure Event Grid, Azure Functions
+
+@ AI-200 D4 T4.1 advanced use-case
+S: A Python service in Azure Container Apps caches a partner API key from Key Vault in memory for the life of each replica, as Key Vault's throttling guidance suggests. Security now rotates the key by hand at irregular times, and replicas keep using the old value for hours. The team wants replicas to reload the key soon after any rotation without reading the vault on every request. Which Key Vault event should their refresh mechanism subscribe to?
+A: `Microsoft.KeyVault.SecretNewVersionCreated` for the secret, which is raised when a new version of it is created
+B: `Microsoft.KeyVault.SecretNearExpiry` for the secret, which is raised when the current version is about to expire
+C: `Microsoft.KeyVault.VaultAccessPolicyChanged` on the vault, which is raised when access to the vault is changed
+D: `Microsoft.KeyVault.SecretExpired` for the secret, which is raised when the current version reaches its expiry date
+K: A
+G: ## Key Vault events for secrets
+Key Vault publishes these secret events to Event Grid:
+- `SecretNewVersionCreated`: a new secret or a new version was created
+- `SecretNearExpiry`: the current version expires in 30 days
+- `SecretExpired`: the current version has expired
+There are matching events for keys and certificates, plus `VaultAccessPolicyChanged`.
+## Caching and rotation together
+Learn recommends caching secrets in memory and re-reading them only when needed, and also "refresh on rotation". A rotation, whether manual or automated, always means `set_secret`, which creates a new version. Subscribing to `SecretNewVersionCreated` (for example with a subject filter on the secret name) lets a small handler tell replicas to drop their cached value, or bump a value they already watch, so they fetch the new version once.
+W: A=SecretNewVersionCreated: every rotation writes a new version, so this event fires exactly when the cache becomes stale, whatever schedule security follows.
+X: B=SecretNearExpiry: this fires 30 days before expiry, not when the value changes. Manual rotations at random times wouldn't produce it at the right moment, or at all if no expiry is set.
+C=VaultAccessPolicyChanged: this reports access policy changes, including switching the permission model. Writing a new secret value doesn't change access.
+D=SecretExpired: this fires when a version passes its expiry date. A rotated key usually never reaches that point, and the event wouldn't match the moment of rotation.
+T: Use `SecretNewVersionCreated` to learn that a cached secret was rotated; near-expiry and expired events are about dates, not new values.
+V: Azure Key Vault, Azure Event Grid, Azure Container Apps
+
+@ AI-200 D4 T4.1 advanced tradeoff
+S: An AI chat backend runs 40 replicas. Each request handler calls `SecretClient.get_secret` for the same three API keys before calling the model. At peak load, Key Vault returns HTTP 429 and user requests fail. The keys change only when they are rotated, roughly every 60 days, and the team wants to stay within Key Vault's service limits. Which two changes follow Key Vault's throttling guidance? (Select TWO)
+A: Cache the secret values in memory in each replica and re-read them from Key Vault only when a cached value stops working
+B: Retry requests that return 429 with exponential back-off, waiting longer after each throttled attempt instead of retrying at once
+C: Write the three secret values to a shared file on Azure Files at start-up, so the replicas read keys from disk instead of the vault
+D: Move the vault to the Premium tier, because HSM-backed vaults remove the request limits that apply to software-protected secrets
+E: Retry each 429 response immediately from a parallel thread, so the request reaches a vault node that isn't throttling this client
+K: A,B
+G: ## Key Vault isn't a per-request database
+Learn's throttling guidance says Key Vault was designed for retrieving secrets at deployment time and its limits "are not designed to support such high throughput scenarios". Over the limit, it returns **429 Too Many Requests**.
+## What Learn recommends
+- **Cache in memory**: "Cache the secrets you retrieve from Azure Key Vault in memory, and reuse from memory whenever possible. Re-read ... only when the cached copy stops working (for example, because it got rotated at the source)." Cache only in memory.
+- **Back off**: honor exponential back-off for 429s (wait 1, 2, 4, 8, 16 seconds) and avoid immediate retries.
+- Split traffic across vaults per app and region, or fan out one read to many nodes.
+- Better still, where a service supports Microsoft Entra authentication, use a managed identity and drop the stored key.
+In this case, three keys x 40 replicas x every request becomes three reads per replica, refreshed on rotation.
+W: A=Cache in memory: reads drop from one per request to one per replica and rotation, which keeps the backend well under the limits, exactly as the guidance describes.
+B=Exponential back-off: when a 429 still happens, waiting progressively longer lets the throttle window pass instead of piling more requests on a throttled client.
+X: C=Shared file on Azure Files: Learn says to cache retrieved secrets only in memory. A file share copy spreads plaintext keys to persistent storage that has its own access paths.
+D=Premium tier: Premium adds HSM-protected keys; it doesn't lift the throttling limits for secret reads. Learn points high-throughput key release to Managed HSM, not to a tier change for secrets.
+E=Immediate parallel retries: Learn says to avoid immediate retries. More calls at once add to the load and keep the client throttled.
+T: Avoid Key Vault throttling by caching secrets in memory, re-reading only on rotation or failure, and backing off exponentially on 429.
+V: Azure Key Vault
+
+@ AI-200 D4 T4.1 applied comparison
+S: A rotation function writes new versions of the secret `llm-api-key`, and a chat API only reads the secret's current value. Both run with their own managed identities against a key vault that uses the Azure RBAC permission model. Which two role assignments follow least privilege? (Select TWO)
+A: Key Vault Secrets Officer for the rotation function's identity on the vault
+B: Key Vault Secrets User for the chat API's identity on the vault
+C: Key Vault Administrator for the rotation function's identity on the vault
+D: Key Vault Reader for the chat API's identity on the vault
+E: Key Vault Contributor for the rotation function's identity on the vault
+K: A,B
+G: ## Control plane and data plane
+Key Vault has two planes:
+- **Control plane** (`management.azure.com`): create and delete vaults, change settings and tags.
+- **Data plane** (`<vault>.vault.azure.net`): read and write keys, secrets and certificates.
+With the Azure RBAC permission model (the default for vaults created with API version 2026-02-01 or later; access policies are the legacy model), both planes use Azure roles.
+## Built-in roles for secrets
+- **Key Vault Secrets User**: read secret contents
+- **Key Vault Secrets Officer**: any action on secrets, except managing permissions
+- **Key Vault Administrator**: all data-plane operations on keys, secrets and certificates
+- **Key Vault Reader**: read metadata only, never secret values
+- **Key Vault Contributor**: manage the vault resource; no access to secrets
+Learn recommends a vault per application per environment, with roles at vault scope.
+W: A=Secrets Officer for the rotation function: writing new versions needs secret write permission, and Secrets Officer covers secrets only, nothing on keys or certificates.
+B=Secrets User for the chat API: the API only reads the current value, which is exactly what Secrets User allows.
+X: C=Key Vault Administrator: this also grants every operation on keys and certificates, far more than writing one secret.
+D=Key Vault Reader: Reader sees metadata such as names and dates but can't read secret contents, so the chat API would get 403 on `get_secret`.
+E=Key Vault Contributor: a control-plane role for managing the vault. It doesn't grant access to secrets, so the function couldn't write versions through the data plane.
+T: Readers of secret values get Key Vault Secrets User; code that writes secrets gets Key Vault Secrets Officer; Reader and Contributor give no secret access.
+V: Azure Key Vault, Azure Functions
+
+@ AI-200 D4 T4.1 advanced use-case
+S: An integration test creates the secret `it-temp-token` in a test vault, and its teardown calls `begin_delete_secret` on it. The next run fails at `set_secret` with "(Conflict) Secret it-temp-token is currently in a deleted but recoverable state." The vault has purge protection enabled with a 7-day retention period, and the test must keep using this fixed secret name. What should the test do?
+A: When the conflict occurs, call `begin_recover_deleted_secret`, wait for it, then call `set_secret` to write the value as a new version
+B: Call `purge_deleted_secret` in teardown right after the delete finishes, so the name is free again for the very next test run
+C: Turn off soft delete on the test vault, so that `begin_delete_secret` removes the secret permanently and the name can be reused
+D: Call `set_secret` with a different content type, because a secret with another content type is stored as a separate object
+K: A
+G: ## Soft delete
+Soft delete is on by default for new vaults and can't be turned off once enabled. A deleted secret stays in a **deleted but recoverable** state for the retention period (7 to 90 days, default 90). While it is there, the vault won't create another object with the same name, which is the Conflict error in the stem.
+## Ways out of the deleted state
+- **Recover**: `begin_recover_deleted_secret(name)` brings the secret back with its versions (needs the recover permission, included in Key Vault Secrets Officer).
+- **Purge**: `purge_deleted_secret(name)` removes it for good, but only when purge is allowed.
+## Purge protection
+With purge protection on, "a vault or an object in the deleted state can't be purged until the retention period passes". Learn's quickstart creates vaults with `--enable-purge-protection` and simply suggests a different secret name on rerun. A test that must reuse a name should recover and then write a new version.
+W: A=Recover, then set_secret: recovery is allowed under purge protection, and after it `set_secret` adds the new value as the latest version under the same name.
+X: B=Purge in teardown: purge protection blocks purging until the 7-day retention ends, so the call fails and the name stays taken.
+C=Turn off soft delete: soft delete can't be disabled once it is enabled on a vault, and purge protection requires it anyway.
+D=Different content type: content type is only an attribute of a version. The name still identifies the same, deleted object, so the conflict remains.
+T: A soft-deleted secret blocks its name; with purge protection on you can't purge it early, so recover it and write a new version.
+V: Azure Key Vault
+
+@ AI-200 D4 T4.1 advanced troubleshooting
+S: A developer creates a new key vault with a current Azure CLI that uses Key Vault API version 2026-02-01 and doesn't set the permission model. Her Bicep file for the container app also adds an access policy entry on the vault that grants the app's managed identity get and list on secrets, as her team's older templates did. The app's `get_secret` calls return 403, and the vault has no role assignments for the identity. What is the cause and the fix?
+A: The vault uses Azure RBAC by default, so access policies don't authorize data access; assign Key Vault Secrets User to the identity
+B: Access policies take up to a day to replicate in new vaults, so the app should retry with back-off until the policy becomes effective
+C: Access policies apply only to user accounts, so the identity needs a client secret recorded in the policy instead of an object ID
+D: The policy also needs the backup and restore permissions, because `get_secret` reads the value through a backup operation internally
+K: A
+G: ## Two permission models
+Key Vault authorizes data-plane calls in one of two ways, chosen per vault with `enableRbacAuthorization`:
+- **Azure RBAC** (`true`): role assignments such as Key Vault Secrets User decide access.
+- **Access policies (legacy)** (`false`): a list of principals with permissions like get and list.
+A vault uses one model at a time. Learn: "Setting the Azure RBAC permission model invalidates all access policies permissions."
+## The default changed
+From API version 2026-02-01, a new vault created without the setting gets Azure RBAC. Existing vaults keep their model. Templates written for older vaults that rely on access policies therefore stop granting access on new vaults unless they set `enableRbacAuthorization: false`, which Learn doesn't recommend; it recommends migrating to Azure RBAC.
+W: A=RBAC default, assign Secrets User: the new vault evaluates role assignments only, so the access policy entry has no effect. A Key Vault Secrets User assignment for the identity fixes the 403 with least privilege.
+X: B=Replication delay: policies don't take a day to apply, and on an RBAC vault they are never evaluated, so waiting can't help.
+C=Users only: access policies can name applications and managed identities by object ID; managed identities have no client secrets at all. The model simply isn't in use on this vault.
+D=Backup and restore: `get_secret` needs only the get permission (or Secrets User in RBAC). Backup is a separate operation and doesn't sit behind reads.
+T: New vaults default to Azure RBAC (API 2026-02-01+), where access policies are ignored; grant data access with Key Vault roles such as Secrets User.
+V: Azure Key Vault, Azure Container Apps
+
+@ AI-200 D4 T4.1 advanced use-case
+S: An ingestion service encrypts sensitive document chunks with an RSA key stored in Key Vault before writing them to Azure Cosmos DB. Security requires a new key version at least every 12 months without code changes or redeployment, and chunks encrypted with any earlier version must stay decryptable for years. The service's identity already has the crypto permissions it needs. Which design meets all the requirements?
+A: Add a key rotation policy; encrypt with the versionless key URI and store the versioned key ID with each chunk for decryption
+B: Add a key rotation policy; encrypt and decrypt with the versionless key URI, so each operation always uses the newest key version
+C: Store the key material as a secret and use a SecretNearExpiry event with a function that writes a new random value every 12 months
+D: Add a key rotation policy and disable each older key version right after rotation, so only the newest key material can be used
+K: A
+G: ## Key rotation policy
+A key rotation policy makes Key Vault create a new key version on a schedule, with no code involved:
+- `lifetimeActions` with a `Rotate` action, triggered for example `timeAfterCreate: P12M` (minimum 7 days)
+- an optional `Notify` action that raises `KeyNearExpiry` through Event Grid
+- `expiryTime` for the new versions
+Managing the policy needs the Key Vault Crypto Officer role (or the rotate and rotation-policy permissions under access policies).
+## Versionless vs versioned URIs
+Rotation creates **new key material**; old versions keep theirs. Learn's rule:
+- Use the **versionless** key URI (`https://<vault>.vault.azure.net/keys/<name>`) for new encryption, so it moves to the latest version automatically.
+- Store the **versioned** key ID with the data, so decryption uses the same key material that encrypted it.
+Old versions must stay enabled while data encrypted with them still exists.
+W: A=Rotation policy plus versionless encrypt and versioned decrypt: Key Vault rotates on schedule, new chunks automatically use the newest version, and each chunk carries the key ID that can still decrypt it.
+X: B=Versionless decrypt: after rotation the versionless URI points to new key material, which can't decrypt chunks encrypted under an earlier version.
+C=Key as a secret: a random secret value isn't an RSA key in Key Vault, so the service loses Key Vault's key operations, and the event-plus-function design adds code that the policy makes unnecessary.
+D=Disable old versions: disabled versions can't be used for decryption, so every chunk encrypted before the last rotation becomes unreadable.
+T: Rotate keys with a rotation policy; encrypt with the versionless URI and keep the versioned key ID with the data for decryption.
+V: Azure Key Vault, Azure Cosmos DB
+
+@ AI-200 D4 T4.1 expert troubleshooting
+S: A document-ingestion worker in Azure Container Apps calls a partner's OCR API with a key stored in Key Vault as `ocr-key`. The partner account has two active keys, and a function triggered by `SecretNearExpiry` follows Learn's two-credential pattern every 60 days: it regenerates the key that isn't the latest version and stores the new key as the latest version. To avoid throttling, each replica reads `ocr-key` once at start-up and caches it in memory. The app normally scales to zero every night, but for a four-month backlog project the minimum replica count was set to 3. During that period, right after the second rotation, every OCR call began returning 401. The team must not read Key Vault per request and must not change the rotation function. What should they change in the worker?
+A: When the partner returns 401, drop the cached key, call `get_secret("ocr-key")` for the latest version, and retry that call once
+B: Pin the worker to one version of `ocr-key` with `get_secret("ocr-key", version)`, so a rotation can't change the key the worker uses
+C: Read `ocr-key` from Key Vault before every OCR call, so each request always uses the current version even right after a rotation
+D: Set the minimum replica count back to 0 permanently, because only a cold start makes a replica read the secret from the vault again
+K: A
+G: ## What the two-credential pattern promises
+With two valid keys, each rotation regenerates the **alternate** key, the one that isn't the latest version. Learn says this "gives the application a full rotation cycle to pick up the newly regenerated key". It doesn't give two cycles.
+## Walking through the timeline
+- Start-up: replicas cache key1 (the latest version).
+- Rotation 1: key2 is regenerated and becomes latest. key1 is untouched, so cached replicas still work.
+- Rotation 2: the alternate is now key1, the cached key. It is regenerated at the partner, and every replica that never restarted now holds a dead key: 401.
+Nightly scale to zero had been hiding the bug, because every replica restarted and re-read the secret well within one cycle.
+## The fix Learn describes
+Key Vault's throttling guidance: cache in memory and "re-read from Azure Key Vault only when the cached copy stops working (for example, because it got rotated at the source)". A 401 from the partner is that signal: refresh the cache once and retry. An event-driven refresh on `SecretNewVersionCreated` is a good addition.
+W: A=Refresh the cache on 401: the worker reads the vault only when the cached key fails, gets the current key, and recovers without restarts, per-request reads or changes to the rotation function.
+X: B=Pin a version: a pinned version is still regenerated at the partner on the next cycle, so the worker would fail the same way, and it could never pick up a new key.
+C=Read before every call: this works functionally, but it breaks the stated rule against per-request reads and brings back the throttling risk the cache was added to avoid.
+D=Back to scale to zero: this only hides the bug while replicas happen to restart within one cycle; any long-running replica, such as during the next backlog, fails again.
+T: Two-credential rotation gives a cached secret one full cycle; long-lived replicas must re-read the secret when the cached copy stops working.
+V: Azure Key Vault, Azure Container Apps, Azure Event Grid, Azure Functions
+
+@ AI-200 D4 T4.1 advanced troubleshooting
+S: A Python API loads settings from Azure App Configuration with `load(endpoint=endpoint, credential=DefaultAzureCredential(), selects=[SettingSelector(key_filter="*", label_filter="prod"), SettingSelector(key_filter="*", label_filter="\0")])`. The store holds `rag:top_k` twice: with no label (value 5) and with the label `prod` (value 8). The no-label entries are meant as defaults for every environment, with labeled entries overriding them. In production the API keeps using 5 for every request. Why does this happen, and what fixes it?
+A: Later selectors override earlier ones for the same key, so list the no-label selector first and the `prod` selector last
+B: A label filter only matches when the key filter names a key exactly, so replace `*` with `rag:top_k` in the `prod` selector
+C: Labeled key-values load only when `refresh_on` watches them, so add a `WatchKey("rag:top_k", "prod")` entry to the `load` call
+D: A key-value with no label always wins over labeled ones, so delete the no-label key and keep only the `prod` version in the store
+K: A
+G: ## Keys, labels and selectors
+In App Configuration a key-value is identified by **key + label**. `rag:top_k` with no label and `rag:top_k` with label `prod` are two separate entries. Labels are the usual way to keep per-environment variants of one key.
+By default the Python provider loads only key-values with **no label**. `SettingSelector(key_filter=..., label_filter=...)` changes that; `"\0"` means "no label".
+## Order matters
+Learn's Python provider reference: "Key-values are loaded in the order in which the selectors are listed. If multiple selectors retrieve key-values with the same key, the value from the last one overrides any previously loaded value."
+The common pattern is therefore defaults first, environment last:
+```
+selects=[SettingSelector(key_filter="*", label_filter="\0"),
+         SettingSelector(key_filter="*", label_filter="prod")]
+```
+W: A=Reorder the selectors: the last selector wins for duplicate keys, so putting `prod` last makes 8 override the default 5 while keys that exist only without a label still load.
+X: B=Exact key name: key filters support `*` wildcards and work together with label filters. The `prod` value is loaded; it is just overwritten afterwards.
+C=WatchKey for labeled keys: `refresh_on` decides which keys trigger a refresh. It has no part in what the initial load selects.
+D=No label always wins: no such rule exists. Precedence comes only from selector order, and deleting the default would remove fallbacks for other environments.
+T: With several SettingSelectors, the last one wins for a duplicate key, so list the no-label defaults first and the environment label last.
+V: Azure App Configuration
+
+@ AI-200 D4 T4.1 applied use-case
+S: In a staging environment, every setting in Azure App Configuration carries the label `staging`. The Python app calls `load(endpoint=endpoint, credential=credential)` with no other arguments and finds no keys at all. Which change loads the staging values?
+A: Pass `selects=[SettingSelector(key_filter="*", label_filter="staging")]` to `load`
+B: Pass `trim_prefixes=["staging"]` to `load`, so labeled keys lose their label prefix
+C: Pass `refresh_on=[WatchKey("staging")]`, so the provider loads keys under that label
+D: Pass `feature_flag_selectors` with the `staging` label, so key-values load with the flags
+K: A
+G: ## What load() reads by default
+The Python provider (`azure-appconfiguration-provider`) returns a dictionary-like object. Learn: "By default, the provider loads all configuration values with no label from the store."
+If every key carries a label, the default load returns nothing.
+## Selecting labels
+```
+from azure.appconfiguration.provider import load, SettingSelector
+config = load(endpoint=endpoint, credential=DefaultAzureCredential(),
+              selects=[SettingSelector(key_filter="*", label_filter="staging")])
+```
+Label filters accept an exact label, a prefix with `*`, or `"\0"` for no label. A typical setup loads no-label defaults first and the environment label second, so the environment values override.
+W: A=SettingSelector with the staging label: this tells the provider to load all keys whose label is `staging`, which are the only keys present.
+X: B=trim_prefixes: this removes a prefix from the **key name**, for example `ingest:`. Labels aren't part of the key name, so nothing extra loads.
+C=WatchKey: a watch key only decides when the provider refreshes. It doesn't add any key-values to the initial load.
+D=feature_flag_selectors: this filters which feature flags load when `feature_flag_enabled=True`. Ordinary key-values are still selected by `selects`.
+T: The Python provider loads only no-label key-values unless you pass `selects` with a label filter.
+V: Azure App Configuration
+
+@ AI-200 D4 T4.1 applied use-case
+S: A shared Azure App Configuration store holds keys such as `ingest:chunk_size` and `ingest:overlap` for an ingestion worker, next to keys of other apps. The worker's code reads `config["chunk_size"]`. Without renaming any keys, how should the worker load its settings?
+A: Select keys with `key_filter="ingest:*"` and pass `trim_prefixes=["ingest:"]` to `load`
+B: Select keys with `label_filter="ingest"`, so the provider strips the prefix from each key
+C: Set each key's content type to `application/json`, so the prefix becomes a nested path
+D: Create a snapshot of the `ingest:*` keys, because snapshot keys load without their prefix
+K: A
+G: ## Hierarchical keys
+App Configuration treats a key as one string, but teams usually build a hierarchy with a delimiter such as `:` or `/` (`AppName:Service1:ApiEndpoint`). A shared store then holds many apps' keys, and each app loads only its part.
+## Filtering and trimming in Python
+- `SettingSelector(key_filter="ingest:*")` loads only keys that start with `ingest:`.
+- `trim_prefixes=["ingest:"]` removes the prefix, so the app reads `config["chunk_size"]`.
+```
+config = load(endpoint=endpoint, credential=credential,
+              selects=[SettingSelector(key_filter="ingest:*", label_filter="\0")],
+              trim_prefixes=["ingest:"])
+```
+W: A=Key filter plus trim_prefixes: the filter keeps other apps' keys out, and trimming gives the short names the code expects.
+X: B=Label filter: a label is a separate attribute, not part of the key. `ingest` labels don't exist here, and labels never strip key prefixes.
+C=JSON content type: content type affects how the **value** is parsed (a JSON value becomes a Python object). It doesn't change key names.
+D=Snapshot: a snapshot is an immutable set of key-values chosen by filters, and its keys keep their full names. Trimming would still be needed.
+T: Load one app's part of a shared store with a key filter, and use `trim_prefixes` so code sees short key names.
+V: Azure App Configuration
+
+@ AI-200 D4 T4.1 advanced use-case
+S: An agent backend loads about 40 related settings, such as the model deployment name, maximum tokens and retrieval top-k, from Azure App Configuration with the Python provider. Operators change several of them together. The team has seen requests run with half-updated settings when the provider refreshed in the middle of an edit, and it also wants fewer requests to the store. Which refresh design fits both goals?
+A: Watch only a sentinel key with `refresh_on=[WatchKey("sentinel")]`, and have operators update the sentinel after all other edits
+B: Keep `refresh_enabled=True` so the provider watches every loaded key, and lower `refresh_interval` to one second to shrink the gap
+C: Create a WatchKey for each of the 40 settings, so the provider refreshes the moment any one of the related keys changes in the store
+D: Call `load` again inside each request instead of `refresh`, so every request reads a freshly built configuration from the store
+K: A
+G: ## Refresh in the Python provider
+The provider caches configuration and refreshes it when the app calls `config.refresh()` and the refresh interval (default 30 seconds) has passed. Two modes:
+- `refresh_enabled=True` alone: the provider **monitors all loaded key-values** for changes.
+- `refresh_on=[WatchKey("sentinel")]`: it checks only the watched keys; when one changes, **all** configuration is reloaded.
+## The sentinel pattern
+Learn: "A sentinel key is a key that you update after you complete the change of all other keys. Your app monitors the sentinel key. When a change is detected, your app refreshes all configuration values." This keeps configuration consistent and "reduces the overall number of requests" compared with monitoring every key. Learn also notes that when a refresh completes, "all values are updated at once".
+W: A=Sentinel key: nothing reloads until operators bump the sentinel after finishing, so the app never sees half an edit, and each check reads one key instead of forty.
+X: B=Watch all keys faster: the first changed key triggers a reload while other edits are still pending, which causes the half-updated state, and a one-second interval multiplies requests.
+C=WatchKey per setting: any single change triggers a refresh, so a multi-key edit can still be picked up halfway, and the provider checks 40 keys each time.
+D=load per request: rebuilding configuration on every request sends the most requests possible to the store and still reads half-finished edits.
+T: Watch a single sentinel key and update it last, so configuration reloads once, consistently, after a multi-key change.
+V: Azure App Configuration
+
+@ AI-200 D4 T4.1 applied troubleshooting
+S: A Flask app loads Azure App Configuration with `refresh_on=[WatchKey("sentinel")]` and `refresh_interval=30`. After an operator updates a value and then the sentinel, the app never shows the new value, even hours later. The code calls `load` once at start-up and nothing else. What is missing?
+A: A call to `config.refresh()` where requests are handled, because refresh is activity-driven
+B: A shorter `refresh_interval` of one second, because 30 seconds exceeds the cache lifetime
+C: A second WatchKey for the changed setting, because a sentinel only triggers its own refresh
+D: The App Configuration Data Owner role, because a refresh writes the sentinel's new ETag
+K: A
+G: ## Activity-driven refresh
+The Python provider doesn't run a background timer. Learn: "You should include the `refresh` call where your application activity occurs. This process is known as activity-driven configuration refresh."
+- `refresh()` returns immediately if the interval hasn't passed, so calling it on every request is cheap.
+- When the interval has passed, it checks the watched keys and reloads everything if one changed.
+- If a refresh fails, the app keeps the cached configuration.
+In Flask, Learn's sample calls `azure_app_config.refresh()` inside the route, and an `on_refresh_success` callback copies the new values into `app.config`.
+W: A=Call refresh() on activity: without any call, the interval passes but nothing ever checks the sentinel, so the app keeps the start-up values forever.
+X: B=Shorter interval: the interval is only the minimum time between checks. With no `refresh()` call, no check happens at any interval.
+C=Second WatchKey: when a watched key changes, the provider reloads all configuration values, not only the watched key. The sentinel is enough.
+D=Data Owner role: refresh only reads from the store; App Configuration Data Reader is sufficient. Operators, not the app, write the sentinel.
+T: The Python provider refreshes only when the app calls `refresh()`, so call it where requests or work items are processed.
+V: Azure App Configuration
+
+@ AI-200 D4 T4.1 applied troubleshooting
+S: A developer creates the feature flag `HybridSearch` with no label in Azure App Configuration and turns it on. The app runs `config = load(endpoint=endpoint, credential=credential)` and then `FeatureManager(config).is_enabled("HybridSearch")`, which always returns False. What should she change?
+A: Pass `feature_flag_enabled=True` to `load`, because flags aren't loaded by default
+B: Add a label to the feature flag, because the provider skips flags with no label
+C: Pass `refresh_on=[WatchKey("HybridSearch")]`, because flags load at the first refresh
+D: Assign App Configuration Data Owner, because reading flags requires write access
+K: A
+G: ## Two libraries work together
+- `azure-appconfiguration-provider` loads data from the store. Learn: "By default, the configuration provider doesn't load feature flags." Set `feature_flag_enabled=True` to load them (all flags with no label unless `feature_flag_selectors` says otherwise) and `feature_flag_refresh_enabled=True` to refresh them.
+- `featuremanagement` evaluates the loaded flags: `FeatureManager(config).is_enabled("HybridSearch")`. The library has no Azure dependency; it reads the `feature_management` section the provider fills in.
+So when flags aren't loaded, the feature manager simply has no `HybridSearch` flag to evaluate and the check comes back False instead of raising an error.
+```
+config = load(endpoint=endpoint, credential=credential,
+              feature_flag_enabled=True, feature_flag_refresh_enabled=True)
+```
+W: A=feature_flag_enabled=True: the provider then loads the no-label flags into the configuration, and the feature manager sees `HybridSearch` as enabled.
+X: B=Add a label: the opposite is true; with flags enabled the provider loads **no-label** flags by default. A label would need a matching selector.
+C=WatchKey: watch keys control when settings refresh. Flags still aren't loaded at all until `feature_flag_enabled` is set.
+D=Data Owner: reading flags is a read operation; App Configuration Data Reader is enough. The app isn't failing authorization, it just never asked for flags.
+T: The App Configuration Python provider loads feature flags only when `feature_flag_enabled=True` is passed to `load`.
+V: Azure App Configuration
+
+@ AI-200 D4 T4.1 applied use-case
+S: The feature flag `NewReranker` uses a targeting filter that includes the group `beta-testers` at 100% and a default percentage of 10%. A Python web API checks it with `FeatureManager` from the `featuremanagement` library. Which two approaches let the filter evaluate the user who sent each request? (Select TWO)
+A: Pass `TargetingContext(user_id=..., groups=[...])` as the second argument to `is_enabled`
+B: Create `FeatureManager` with a `targeting_context_accessor` callback that builds the context
+C: Load the flag with a `SettingSelector` whose label filter is the current user's ID
+D: Add the user's ID as a tag on the flag and pass matching `tag_filters` to the selector
+E: Store each user's groups as key-values that the targeting filter reads by naming convention
+K: A,B
+G: ## Targeting
+The built-in `Microsoft.Targeting` filter enables a feature for an **audience**: named users, groups with a rollout percentage each, a default percentage for everyone else, and exclusions. The flag stores the rules; the app must tell the filter **who** is asking.
+## Supplying the user in Python
+Learn's Python feature management reference gives two ways:
+- per call: `feature_manager.is_enabled("NewReranker", TargetingContext(user_id="u123", groups=["beta-testers"]))` (or just a user ID string)
+- once: `FeatureManager(config, targeting_context_accessor=my_accessor)`, where `my_accessor()` returns a `TargetingContext` built from the current request (for example a header or session)
+W: A=TargetingContext per call: the filter gets the user ID and groups directly, so `beta-testers` members get the feature and others fall into the 10% default.
+B=targeting_context_accessor: the callback supplies the context for every evaluation, so request handlers just call `is_enabled("NewReranker")`.
+X: C=Label per user: labels select variants of key-values when loading; one label per user would mean one flag copy per user and still no targeting context.
+D=Tags and tag_filters: tag filters decide which key-values load. They don't pass any user identity into flag evaluation.
+E=Groups as key-values: the targeting filter doesn't look up group membership in the store. Groups come from the targeting context the app supplies.
+T: The targeting filter needs a TargetingContext: pass it to `is_enabled` or register a `targeting_context_accessor` on the FeatureManager.
+V: Azure App Configuration
+
+@ AI-200 D4 T4.1 applied definition
+S: The targeting filter on the flag `AgentMemory` includes the group `Ring0` at 100%, has a default percentage of 50, and lists the user `maria` under the exclusion users. Maria belongs to `Ring0`. What does `is_enabled("AgentMemory", TargetingContext(user_id="maria", groups=["Ring0"]))` return?
+A: False, because exclusions take priority over the rest of the targeting filter
+B: True, because a group at 100% overrides any per-user setting in the audience
+C: True for half of the calls, because Maria then falls into the 50% default rollout
+D: An error, because a user can't appear both in a group and in the exclusion list
+K: A
+G: ## How a targeting audience is evaluated
+An audience has:
+- **Users**: always enabled when listed
+- **Groups**: each with a rollout percentage
+- **Default percentage**: for everyone else
+- **Exclusion**: users and groups that are always disabled
+Learn's Python reference: "Exclusions take priority over the rest of the targeting filter." The portal walkthrough says the same: an excluded user "is always disabled", even when an included group or the default percentage would turn the feature on.
+## Typical use
+Exclusions let a team roll out to a whole ring while keeping a few accounts out, for example a demo account or a customer under a contract freeze.
+W: A=False because of the exclusion: Maria is listed in the exclusion users, and exclusion is checked before groups and percentages, so the feature is off for her.
+X: B=Group at 100% wins: group membership only matters for users who aren't excluded. Exclusion overrides it.
+C=Half of the calls: the default percentage only applies to users who aren't excluded and aren't covered by an included group. Exclusion is checked first and settles the result for Maria.
+D=An error: being in an included group and in the exclusion list is a normal, supported case; that is what exclusion is for.
+T: In a targeting filter, excluded users and groups are always disabled, whatever groups or percentages say.
+V: Azure App Configuration
+
+@ AI-200 D4 T4.1 advanced troubleshooting
+S: The flag `HolidayPrompt` should turn on a seasonal system prompt for 30% of users, and only between 1 and 31 December. The developer adds a Microsoft.TimeWindow filter for December and a Microsoft.Targeting filter with a default percentage of 30 to the flag in Azure App Configuration, and leaves every other flag setting at its default. In November about 30% of users already get the seasonal prompt. What should the developer change?
+A: Set the flag's requirement type to All, so every filter must evaluate to true before the feature counts as enabled
+B: Move the time window filter above the targeting filter, because the first filter that evaluates to false ends the traversal
+C: Set the targeting filter's default percentage to 0, because a time window filter only applies when no percentage is configured
+D: Add the label `december` to the flag and load flags with that label only in December, because filters can't express a date range
+K: A
+G: ## Feature filters and requirement type
+A feature flag that is on can carry several **feature filters** (time window, targeting, custom). How they combine depends on the flag's `requirement_type`:
+- `Any` (**default**): filters are traversed "until one of the filters decides the feature should be enabled". One true filter is enough.
+- `All`: "every filter needs to evaluate to true for the feature to be enabled"; traversal stops at the first filter that says disabled.
+Learn's Python reference shows exactly this combination: with `All`, "the feature is enabled for 50% of users during the specified time window."
+## Why November leaks
+With the default `Any`, the time window filter returns false in November, but the targeting filter returns true for its 30%, so the flag is on for them.
+W: A=Requirement type All: both conditions must hold, so the prompt appears only for the 30% audience and only inside the December window.
+X: B=Reorder the filters: under `Any`, a false filter doesn't end traversal; the next filter is still checked and can enable the feature. Order doesn't create AND logic.
+C=Default percentage 0: the time window filter works with or without other filters. Setting 0% would turn the feature off for almost everyone, in December too.
+D=Label per month: the time window filter expresses date ranges directly. Swapping labels by hand adds a manual release step and still needs code to switch selectors.
+T: Feature filters are OR-ed by default (`Any`); set the requirement type to `All` when a feature needs every filter, such as a date window and a percentage.
+V: Azure App Configuration
+
+@ AI-200 D4 T4.1 applied troubleshooting
+S: An Azure App Configuration key `openai:api_key` is a Key Vault reference to a secret in `kv-rag`. The app's managed identity has App Configuration Data Reader on the store, and the app calls `load(endpoint=endpoint, credential=credential)`. Loading fails while resolving the reference. Which two changes are needed? (Select TWO)
+A: Pass `keyvault_credential=credential` to `load`, so the provider can connect to Key Vault
+B: Assign the app's identity Key Vault Secrets User on `kv-rag`, because the app reads the secret
+C: Assign the App Configuration store's own identity Key Vault Secrets User on `kv-rag`
+D: Assign the app's identity App Configuration Data Owner on the store to resolve references
+E: Set the key's content type to `text/plain`, so the provider returns the stored secret value
+K: A,B
+G: ## What a Key Vault reference is
+A Key Vault reference is a key-value in App Configuration whose value is a **URI to a secret**, marked with a special content type. App Configuration never stores or fetches the secret. Learn: "Your application is responsible for authenticating properly to both App Configuration and Key Vault. The two services don't communicate directly."
+## What the Python provider needs
+When the provider meets a reference, it calls Key Vault itself, so `load` must get a way in:
+- `keyvault_credential=credential` (used for every referenced vault), or
+- `keyvault_client_configs={vault_uri: {"credential": ...}}`, or
+- `secret_resolver=...` to supply values yourself.
+And the identity behind that credential needs a data role on the vault, such as **Key Vault Secrets User**. Two role assignments in total: App Configuration Data Reader on the store, Secrets User on the vault.
+W: A=keyvault_credential: without a Key Vault credential, clients or resolver, the provider has no way to fetch the referenced secret, so resolution fails.
+B=Secrets User for the app's identity: the provider reads the secret as the app, so the app's identity must be allowed to read secret contents in `kv-rag`.
+X: C=Store's identity: App Configuration doesn't resolve references; the store never calls Key Vault for the app, so its identity's roles don't matter here.
+D=Data Owner on the store: the reference value (the URI) is already readable with Data Reader. Write access to the store doesn't grant anything in Key Vault.
+E=Change the content type: removing the reference content type would make the provider return the URI string, not the secret, and the app would send a URL as its API key.
+T: The app resolves App Configuration Key Vault references itself: give `load` a Key Vault credential and give the app's identity Key Vault Secrets User.
+V: Azure App Configuration, Azure Key Vault
+
+@ AI-200 D4 T4.1 expert troubleshooting
+S: A RAG API in Azure Container Apps loads settings with the App Configuration Python provider using `refresh_on=[WatchKey("sentinel")]` and `keyvault_credential=credential`, and it calls `config.refresh()` on every request. The key `search:admin_key` is a Key Vault reference, without a version, to the secret `search-key`. A rotation function now writes a new version of `search-key` every 30 days and then revokes the old admin key at the search service. After each rotation the API fails with authorization errors until its replicas restart, although operators can see the new secret version and the API's identity has Key Vault Secrets User on the vault. Operators don't touch App Configuration during rotation, and the team doesn't want them to. What should the developer change?
+A: Set `secret_refresh_interval` in `load`, so the provider re-reads Key Vault secrets on refresh even when no key in the store has changed
+B: Change the Key Vault reference to point at the new secret version, so the provider sees a changed value at its next refresh check
+C: Add `WatchKey("search:admin_key")` to `refresh_on`, so a change to the referenced secret in Key Vault triggers a configuration refresh
+D: Lower `refresh_interval` to one second, so the provider checks the store often enough to pick up the rotated secret value quickly
+K: A
+G: ## Two caches, two triggers
+The Python provider caches both plain key-values and the secret values it resolved from Key Vault references.
+- **Configuration refresh** (`refresh_on`, `refresh_interval`) reloads everything when a watched key **in App Configuration** changes.
+- A versionless Key Vault reference is just a URI. When the secret rotates in Key Vault, the URI stored in App Configuration stays the same, so nothing in the store changes and no configuration refresh happens.
+## secret_refresh_interval
+Learn's provider reference: "while the Key Vault reference URI in App Configuration remains unchanged, the underlying secret in Key Vault might be rotated". Setting `secret_refresh_interval` (seconds) "forces the provider to retrieve fresh secret values from Key Vault when your application calls `refresh` and the configured refresh interval for the secret has elapsed", and "works even when no changes are detected in your App Configuration store".
+## The hidden constraint
+Changing anything in App Configuration (bumping the sentinel, editing the reference) would also work, but the stem rules out touching the store during rotation.
+W: A=secret_refresh_interval: the existing `refresh()` calls then re-fetch the secret from Key Vault on that schedule, so the new admin key arrives without restarts and without operators editing App Configuration.
+X: B=Point at the new version: editing the reference changes the store, which the team forbids, and a pinned version would need another edit at every rotation.
+C=WatchKey on the reference: the watched value is the reference URI, which doesn't change when the secret rotates, so this never triggers.
+D=Shorter refresh_interval: more frequent checks of the store still find no change, so cached secret values are never re-read from Key Vault.
+T: Key Vault references don't change when their secret rotates; use `secret_refresh_interval` so the provider re-reads secret values on refresh.
+V: Azure App Configuration, Azure Key Vault, Azure Container Apps
+
+@ AI-200 D4 T4.1 advanced use-case
+S: Before each release of an AI assistant, the team freezes the prompt templates and model settings it tested in Azure App Configuration. Production must run with exactly that set even if someone edits keys in the store later, and a rollback must simply point back to the previous release's set. The app uses version 2.3.0 of the Python provider. Which approach meets these needs?
+A: Create a snapshot of the tested keys for each release and load it with `SettingSelector(snapshot_name="release-42")` in the app
+B: Give the tested keys a release label and load them by that label, because labeled key-values can't be edited after they are created
+C: Create a snapshot per release and load it with `SettingSelector(snapshot_name=..., key_filter="prompt:*")` to keep only the prompt keys
+D: Rely on the store's point-in-time history and restore the whole store to the release time whenever production has to roll back
+K: A
+G: ## Snapshots
+A snapshot is "a named, immutable subset of an App Configuration store's key-values", chosen at creation with key and label filters. Once created, its key-values "are guaranteed to remain unchanged".
+Learn lists the matching scenarios: controlled rollout, **last known good** configuration for rollback, and configuration versioning per release.
+Snapshots can be archived and recovered, but never edited.
+## Loading a snapshot in Python
+```
+config = load(endpoint=endpoint, credential=credential,
+              selects=[SettingSelector(snapshot_name="release-42")])
+```
+- Needs `azure-appconfiguration-provider` 2.3.0 or later; only snapshots with composition type `Key` load.
+- `snapshot_name` can't be combined with `key_filter`, `label_filter` or `tag_filters`; filtering happens when the snapshot is created.
+- Rollback = load the previous snapshot name (snapshot references in 2.4.0+ even switch at runtime).
+W: A=Snapshot per release: the release's key-values are frozen, later edits in the store can't reach production, and rolling back means loading the previous snapshot name.
+X: B=Release label: labels distinguish variants of a key, but labeled key-values can still be edited, so production could change after testing.
+C=Snapshot plus key_filter: the provider doesn't allow `snapshot_name` together with key, label or tag filters; filter the keys when you create the snapshot instead.
+D=Point-in-time restore: restoring rewrites the live store for every app that reads it, and production would still follow any edit made after the release until someone restores.
+T: Use App Configuration snapshots for immutable per-release configuration and load them by `snapshot_name`; rollback means loading the previous snapshot.
+V: Azure App Configuration
+
+@ AI-200 D4 T4.1 applied comparison
+S: An ingestion worker's managed identity holds the App Configuration Reader role on a store, yet `load()` fails with 403 when it reads key-values through Microsoft Entra ID. The worker only reads settings. Which role assignment fixes this with least privilege?
+A: App Configuration Data Reader, which grants read access to the store's key-values
+B: App Configuration Data Owner, which grants read, write and delete on key-values
+C: App Configuration Contributor, which manages the store and can read its access keys
+D: Reader on the resource group, which lists the store together with its key-values
+K: A
+G: ## Data plane vs control plane in App Configuration
+- **App Configuration Data Reader** (data plane): read key-values, feature flags and snapshots
+- **App Configuration Data Owner** (data plane): read, write and delete key-values
+- **App Configuration Reader** (control plane): read the store resource only; no data, no access keys
+- **App Configuration Contributor** (control plane): manage the store; can enable and read access keys
+- **Reader** (control plane): read resources; no data, no access keys
+Learn: "If your application only needs to read data from your App Configuration store, assign it the App Configuration Data Reader role." After an assignment, "allow up to 15 minutes for the permission to propagate".
+W: A=App Configuration Data Reader: it is the data-plane read role that Entra ID-authenticated `load()` calls need, and nothing more.
+X: B=Data Owner: it works but adds write and delete rights the worker doesn't need, so it isn't least privilege.
+C=Contributor: a control-plane role. It doesn't grant data access through Entra ID, and its ability to read access keys is a broader privilege than the worker needs.
+D=Reader on the resource group: Learn says Reader doesn't grant access to the data stored in App Configuration, so the 403 would remain.
+T: Apps that read App Configuration with Microsoft Entra ID need App Configuration Data Reader; the Reader roles cover only the resource, not its data.
+V: Azure App Configuration
+
+@ AI-200 D4 T4.1 applied comparison
+S: A team is moving four settings of an AI document pipeline out of environment variables: the embedding endpoint URL, a chunk-size number, a `UseOcr` feature flag and a partner API key. Following Learn's guidance for Key Vault and App Configuration, where should each setting live?
+A: Endpoint, chunk size and flag in App Configuration; the API key in Key Vault
+B: All four in Key Vault as secrets, so one store with RBAC covers the pipeline
+C: All four in App Configuration as plain key-values, labeled per environment
+D: Endpoint and API key in Key Vault; chunk size and the flag in App Configuration
+K: A
+G: ## Two complementary services
+Learn's Key Vault secrets guidance: store credentials (API keys, passwords, connection strings, access keys) as secrets, and "Don't store configuration data in Key Vault. IP addresses, service names, feature flags, and other configuration settings should be stored in Azure App Configuration". Key Vault is built for secrets and has throughput limits; App Configuration is built for settings, labels, refresh and feature management.
+## Joining them
+App Configuration can hold a **Key Vault reference** to the secret, so the app loads everything through one provider while the secret stays in Key Vault and the app reads it with its own identity.
+- Embedding endpoint URL: configuration, App Configuration
+- Chunk size: configuration, App Configuration
+- `UseOcr`: feature flag, App Configuration
+- Partner API key: secret, Key Vault (optionally referenced from App Configuration)
+W: A=Split by type: plain settings and the flag go to App Configuration, the only credential goes to Key Vault, which is the division Learn describes.
+X: B=Everything in Key Vault: Learn advises against putting configuration and feature flags in Key Vault, and the pipeline would lose labels, refresh and feature management.
+C=Everything in App Configuration as plain values: the API key would sit as a plain key-value readable by anyone with data read on the store; secrets belong in Key Vault.
+D=Endpoint in Key Vault: an endpoint URL isn't a secret, so it belongs in App Configuration with the other settings; Learn lists service names and addresses as configuration.
+T: Secrets go to Key Vault, settings and feature flags go to App Configuration, and a Key Vault reference can connect the two.
+V: Azure Key Vault, Azure App Configuration
