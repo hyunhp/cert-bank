@@ -9,7 +9,7 @@ Amazon Web Services, Palantir Technologies, Microsoft, Google, Databricks, Hashi
 
 | | 내용 | 링크 |
 |---|---|---|
-| **문제은행** | 상세 해설이 달린 <!-- bank:total -->객관식 문항 15,600여 개<!-- /bank:total --> | [열기](https://hyunhp.github.io/cert-bank/) |
+| **문제은행** | 상세 해설이 달린 <!-- bank:total -->객관식 문항 15,900여 개<!-- /bank:total --> | [열기](https://hyunhp.github.io/cert-bank/) |
 | **학습 가이드** | 시험별 Day 단위 학습 계획: 핵심 개념, 시험 포인트, 확인 문제 2개, 한 줄 요약 | [열기](https://hyunhp.github.io/cert-bank/study.html) |
 
 ## 사용 방법
@@ -56,6 +56,7 @@ Amazon Web Services, Palantir Technologies, Microsoft, Google, Databricks, Hashi
 |  |  | DP-900 Azure Data Fundamentals | 285 | 14 |
 |  | Associate | AZ-104 Azure Administrator – Associate | 310 | 32 |
 |  |  | AI-103 Azure AI Apps and Agents Developer – Associate | 303 | 20 |
+|  |  | SC-500 Cloud and AI Security Engineer – Associate | 250 | 22 |
 |  | Expert | AZ-305 Azure Solutions Architect – Expert | 311 | 22 |
 | Google Cloud | Foundational | GCP-CDL Cloud Digital Leader | 338 | 15 |
 |  |  | GCP-GAIL Generative AI Leader | 340 | 15 |

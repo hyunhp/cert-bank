@@ -1,6 +1,6 @@
-# Microsoft Azure question rules (AZ-*)
+# Microsoft Azure question rules (AZ-*, AI-*, SC-*)
 
-Read this before writing, reviewing or fixing any `AZ-*` batch. It records what the official pages say
+Read this before writing, reviewing or fixing any `AZ-*`, `AI-*` or `SC-*` batch. It records what the official pages say
 (checked 2026-10-29) and the rules this bank adds on top. Every fact must be checkable on
 learn.microsoft.com (the only Microsoft host allowed in this environment).
 
@@ -98,6 +98,54 @@ have 45 minutes to complete this assessment").
 | Pass mark | Scaled score 700 or greater |
 | Domains | D1 core data concepts 25-30%, D2 relational data 20-25%, D3 non-relational data 15-20%, D4 analytics workload 25-30%; `exam-specs.json` stores the midpoints |
 
+### SC-500 Implementing End-to-End Security Controls for Cloud and AI Workloads (added 2026-12-02)
+Sources: https://learn.microsoft.com/en-us/credentials/certifications/resources/study-guides/sc-500 (page updated
+2026-11-30, metadata ms.date 2026-04-26, footer "Last updated on 2026-05-13"; the guide has NO "Skills measured as of"
+heading and no change table, so this bank records "skills as of 2026-04-26 (ms.date; no dated heading)", owner
+2026-12-02) and https://learn.microsoft.com/en-us/credentials/certifications/cloud-and-ai-security-engineer-associate/
+(Microsoft Certified: Cloud and AI Security Engineer Associate). All checked 2026-12-02.
+
+| Item | Value |
+|---|---|
+| Length | 120 minutes ("You will have 120 minutes to complete this assessment") |
+| Questions | Not published. This bank assumes 50 (mock length only) |
+| Pass mark | Scaled score 700 or greater |
+| Domains | D1 Manage identity, access, and governance 20-25%, D2 Secure storage, databases, and networking 25-30%, D3 Secure compute 20-25%, D4 Manage and monitor security posture 20-25%; `exam-specs.json` stores the midpoints (22.5 / 27.5 / 22.5 / 22.5, sum 95, unnormalized like AZ-104) |
+| Item types | "You may have interactive components"; this bank only has multiple choice |
+| Preview features | Same note as AI-901: mostly GA, commonly used preview features possible. Key answers stay on GA features |
+| Languages | English, Japanese, Chinese (Simplified), Chinese (Traditional), Korean, German, French, Italian, Portuguese (Brazil), Spanish |
+| Audience | Security engineer for cloud and hybrid; practical Azure + hybrid administration, strong Microsoft Entra ID, some Microsoft 365 administration |
+| Predecessor | AZ-500 Microsoft Azure Security Technologies: exam and the Azure Security Engineer Associate certification retired 2026-08-31 (Learn). Learn does not call SC-500 its successor; AZ-500 is not in this bank, so nothing is shared |
+
+SC-500 status facts (checked on Learn 2026-12-02; re-check a fact older than a few months before keying it):
+- GA (no preview label found), fine to key: Defender for AI Services threat protection, Data and AI Security Dashboard,
+  Defender CSPM secrets scanning, agentless machine scanning, Defender EASM, Defender for Storage, Defender for Key Vault,
+  AVNM security admin rules (evaluated before NSG rules; Allow / Always Allow / Deny), Microsoft Entra Private Access,
+  Azure Machine Configuration, Trusted launch (default for new Gen2 VMs), Sentinel data lake overview, Entra Agent ID,
+  Agent Registry page in the Microsoft 365 admin center, Real-time protection for Agent 365 Tooling Servers.
+- Preview, NEVER a key (distractor or an explanation note "(preview)" only): real-time protection for Copilot Studio
+  agents and for Foundry agents (Defender page: "(Preview)"; Copilot Studio agents: tool invocations only; Copilot Studio
+  "external threat detection and protection" page is "(preview)"; old onboarding retires 2026-12-23, tenant-level
+  automatic onboarding public preview from 2026-11-22; without a blocking rule agents run in audit mode); Foundry agent
+  guardrails and tool call / tool response intervention points (AZURE-status.md); AI gateway in Microsoft Foundry and the
+  unified model API in API Management (key the GA APIM AI gateway policies instead, e.g. token limits); Agent execution
+  environments condition in Conditional Access for agents; Graph API for Agent Registry; tenant-based Defender for Cloud
+  connector in Sentinel (the subscription-based one is "(Legacy)"); Purview custom data risk assessments; Sentinel GDAP;
+  Defender for Office 365 Sentinel connector.
+- Not confirmed on Learn (check before keying anything): Security Store GA status, an agent "blast radius" page in
+  Defender XDR (Exposure Management attack paths have "Blast radius"), a Purview Audit query page in Defender XDR (the
+  `CloudAuditEvents` advanced hunting table exists).
+- Licensing is keyed only where Learn states it (Conditional Access for agents: Microsoft 365 E7, or Agent 365 with at
+  least Microsoft Entra P1 or Microsoft 365 E3). No prices.
+- Retired / retiring / legacy, never a key for a new build: Azure Disk Encryption (retires 2028-09-15; Learn: encryption
+  at host for new VMs, or confidential VM sizes); Key Vault access policies "(legacy)" (Azure RBAC recommended and the
+  default for new vaults from API version 2026-02-01); NSG flow logs (retire 2027-09-30, no new ones; use virtual network
+  flow logs); ACR Docker Content Trust (cannot be enabled on new registries from 2026-05-31, removed 2028-03-31; use
+  Notary Project signing); Sentinel in the Azure portal (not supported after 2027-03-31; describe Defender portal steps);
+  Log Analytics agent / AMA for most Defender for Servers features (agentless scanning + Defender for Endpoint; AMA only
+  for the 500-MB ingestion benefit); Purview "DSPM for AI (classic)" and "DSPM (classic)" pages (use the guide's name
+  "Microsoft Purview Data Security Posture Management (DSPM)" and avoid classic-only UI paths).
+
 ## Codes and task ids
 - `AZ-900` (Azure Fundamentals), vendor `azure`, level `foundational`.
 - `AI-901` (Azure AI Fundamentals), vendor `azure`, level `foundational`; tasks T1.1-T1.3 and T2.1-T2.4 are the guide's 7
@@ -110,6 +158,8 @@ have 45 minutes to complete this assessment").
   the guide's 14 skill groups in order.
 - `DP-900` (Azure Data Fundamentals), vendor `azure`, level `foundational`; tasks T1.1-T4.3 are the guide's 11 skill
   groups in order.
+- `SC-500` (Cloud and AI Security Engineer – Associate), vendor `azure`, level `associate`; tasks T1.1-T4.3 are the
+  guide's 12 skill groups in order (3 per domain).
 - `AZ-104` (Azure Administrator – Associate), vendor `azure`, level `associate`; tasks T1.1-T5.2 are the guide's 15 skill
   groups in order.
 - Domains D1-D3 follow the study guide's order and names exactly.
@@ -157,5 +207,13 @@ have 45 minutes to complete this assessment").
   role names, `az`/PowerShell commands, ARM/Bicep snippets and portal blades are fine when each detail is checked on
   Learn; keep snippets short (a few lines in backticks) and never test memorised syntax trivia that Learn does not show.
   Keep scenarios short and concrete (a small company, a specific need) and distractors real Azure services.
+- SC-500 is a security engineer associate exam: hands-on configure / troubleshoot / interpret scenarios like AZ-104, but
+  security-first (Entra ID, Key Vault, Azure Policy, storage/SQL/network controls, VMs, containers, app platforms, AI apps
+  and agents, Defender for Cloud, Sentinel, Security Copilot). Settings, role names and short `az`/KQL snippets are fine when
+  shown on Learn. Many products live in Microsoft 365 / Defender portals: check them on learn.microsoft.com (entra/,
+  defender-cloud-apps/, defender-xdr/, purview/, azure/sentinel/, copilot/security/, microsoft-365/admin/). Names:
+  Microsoft Entra ID, Microsoft Defender for Cloud, Microsoft Defender XDR, Microsoft Purview, Azure Machine Configuration
+  (not Guest Configuration), Microsoft Foundry, Foundry Agent Service. AI security (T3.1) and Security Copilot (T4.3) move
+  fast: one fact per question, cite the page, re-check GA/preview at review against the SC-500 status list above.
 - Write in the detailed style of CLAUDE.md (G/W/X/T), and cite the Learn page you checked in your report (not in
   the question text).
