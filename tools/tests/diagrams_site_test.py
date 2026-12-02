@@ -1,12 +1,12 @@
 """Site test: in every exam view, answer one question with its own diagram and one shared question,
 and check the diagram renders with no page errors and no horizontal overflow at 390 px.
-    python3 tools/diagrams/site_test.py
+    python3 tools/tests/diagrams_site_test.py
 """
 import re, sys
 import json, glob
 from playwright.sync_api import sync_playwright
 import pathlib
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from testkit import serve
 ROOT=str(pathlib.Path(__file__).resolve().parents[2])
 srv, BASE = serve(ROOT)

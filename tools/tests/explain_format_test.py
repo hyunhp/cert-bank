@@ -1,8 +1,8 @@
-"""Explanation rendering guard: python3 tools/explain_format_test.py
+"""Explanation rendering guard: python3 tools/tests/explain_format_test.py
 - A wrong option whose name holds a colon (kms:Encrypt, aws:SourceIp) keeps its name in the rendered explanation.
 - No stored explanation has a wrong-option line with an empty name ("- ✗ **B.:** ...")."""
 import glob, json, pathlib, re, sys
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "qgen"))
 import qgen
 

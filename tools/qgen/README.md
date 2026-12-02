@@ -17,7 +17,7 @@ Use `I: Qxxxxxx` inside a block to keep the id when rewriting its stem.
 file, the file that last wrote its stem/options (`stem`) and its explanation (`explanation`). `check`/`ingest` refuse a
 block of an older file ("superseded by <file>; edit that file or pass --force"), so re-ingesting an old batch cannot
 revert a later fix; the latest writer can always re-ingest. Backfill (2026-12-01, git order in which the files were
-added): `tools/qgen/writers_backfill.py`.
+added): `tools/qgen/oneoff/writers_backfill.py`.
 
 Checks that reject a batch:
 - schema: header fields, 4 choices (single answer) or 5 (multi-answer, stem ends with "(Select TWO)"),
@@ -37,5 +37,5 @@ On ingest the correct answer is placed in the least-used position for that exam,
 assembled in the site's three-part format, shared questions (`+SOA-C03:D2`) are written to every exam
 file and to `data/exam-domains.json`.
 
-After ingesting: run `node tools/mock_unit_test.mjs`, `python3 tools/mock_e2e_test.py`, and for
+After ingesting: run `node tools/tests/mock_unit_test.mjs`, `python3 tools/tests/mock_e2e_test.py`, and for
 structural questions consider a diagram (`tools/diagrams/`).

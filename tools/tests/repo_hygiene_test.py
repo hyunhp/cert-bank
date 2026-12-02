@@ -1,9 +1,9 @@
-"""Repository hygiene: python3 tools/repo_hygiene_test.py
+"""Repository hygiene: python3 tools/tests/repo_hygiene_test.py
 - Script version stamps are current (tools/stamp_version.py --check): a cached page never meets a new js/mock.js or js/study.js.
 - No tracked path the site serves has a part starting with "_" (GitHub Pages/Jekyll drops those; the mock exam broke on 2026-09-26).
 - No byte-compiled Python files are tracked."""
 import pathlib, subprocess, sys
-ROOT = pathlib.Path(__file__).resolve().parents[1]
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 ok = fail = 0
 def check(name, cond, info=""):
     global ok, fail

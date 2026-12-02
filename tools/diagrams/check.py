@@ -17,7 +17,7 @@ import argparse, json, pathlib, re, sys
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")   # Windows consoles default to cp949
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "tools" / "tests"))   # testkit
 from testkit import serve
 sys.path.insert(0, str(ROOT / "tools" / "diagrams"))
 from build_assets import SPRITES, sprite_of

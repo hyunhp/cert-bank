@@ -1,7 +1,7 @@
 """One-off backfill of tools/qgen/writers.json (2026-12-01): which batch file last wrote each question.
 
-    python3 tools/qgen/writers_backfill.py            # report only
-    python3 tools/qgen/writers_backfill.py --write    # (re)write tools/qgen/writers.json
+    python3 tools/qgen/oneoff/writers_backfill.py            # report only
+    python3 tools/qgen/oneoff/writers_backfill.py --write    # (re)write tools/qgen/writers.json
 
 Needs the full git history (`git fetch --unshallow` in a shallow clone).
 - File order (the ingest sequence numbers in "files"): the order in which git added the batch files
@@ -14,7 +14,7 @@ Needs the full git history (`git fetch --unshallow` in a shallow clone).
 """
 import collections, pathlib, subprocess, sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))   # tools/qgen
 import qgen
 
 

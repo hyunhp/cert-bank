@@ -1,5 +1,5 @@
-// Unit tests for mock exam drawing: node tools/mock_unit_test.mjs
-import { draw, drawFocused, HARD_SHARE, allocate, domainOf, shuffle, verdictFor, readiness, targetPct, isEmptyAttempt } from "../js/mock.js";
+// Unit tests for mock exam drawing: node tools/tests/mock_unit_test.mjs
+import { draw, drawFocused, HARD_SHARE, allocate, domainOf, shuffle, verdictFor, readiness, targetPct, isEmptyAttempt } from "../../js/mock.js";
 import fs from "fs";
 const specs = JSON.parse(fs.readFileSync("data/exam-specs.json"));
 const map = JSON.parse(fs.readFileSync("data/exam-domains.json"));

@@ -1,12 +1,12 @@
 """End-to-end tests for mock exam mode (Playwright, local server).
-    python3 tools/mock_e2e_test.py
+    python3 tools/tests/mock_e2e_test.py
 """
 import re
 import sys, json, pathlib, time
 from playwright.sync_api import sync_playwright
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from testkit import serve, Checker
-ROOT = str(pathlib.Path(__file__).resolve().parents[1])
+ROOT = str(pathlib.Path(__file__).resolve().parents[2])
 srv, BASE = serve(ROOT)
 data = {p.stem: {q["id"]: q for q in json.load(open(p, encoding="utf-8"))} for p in pathlib.Path(ROOT, "data").glob("*.json") if re.fullmatch(r"[A-Z]+(?:-[A-Z0-9]+)+", p.stem)}
 C = Checker(verbose=True); ok = C.check

@@ -1,9 +1,9 @@
-"""Per-exam domain/task fields: python3 tools/data_scope_test.py
+"""Per-exam domain/task fields: python3 tools/tests/data_scope_test.py
 Every question in data/<EXAM>.json carries `examDomain` and `examTask`: its domain and task IN THAT EXAM. A question shared from another
 exam keeps that exam's `domainCode`/`taskId` (the site maps them with exam-domains.json and exam-shared-tasks.json), so a reader of the
 raw files must use these two fields. This checks they are present, valid for the exam, and equal to what the site computes."""
 import json, pathlib, sys
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 from testkit import Checker
 D = ROOT / "data"

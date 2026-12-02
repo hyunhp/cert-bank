@@ -6,14 +6,14 @@
   is remembered per exam; "Mark as studied" persists across reloads.
 - The quiz marks right/wrong answers and shows the explanation; the practice link filters the
   question bank to the day's domain. No horizontal overflow on a phone-sized viewport.
-    python3 tools/study_test.py
+    python3 tools/tests/study_test.py
 """
 import hashlib, json, pathlib, re, sys
 from playwright.sync_api import sync_playwright
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from testkit import serve, Checker
 
-ROOT = str(pathlib.Path(__file__).resolve().parents[1])
+ROOT = str(pathlib.Path(__file__).resolve().parents[2])
 srv, BASE = serve(ROOT)
 C = Checker(); check = C.check
 

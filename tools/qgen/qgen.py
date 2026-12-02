@@ -102,7 +102,7 @@ def save_state(state):
 #  "stem": {"Q001742": "ANS-C01/f34.txt"},       latest writer of the stem/options
 #  "explanation": {"Q011049": "DBX-DEP/e90.txt"}} latest writer of the explanation
 # A question without an entry has had one writer only (the batch that created it), so nothing can supersede it yet.
-# Backfilled on 2026-12-01 by tools/qgen/writers_backfill.py (file order = git order in which the files were added).
+# Backfilled on 2026-12-01 by tools/qgen/oneoff/writers_backfill.py (file order = git order in which the files were added).
 WRITER_KINDS = ("stem", "explanation")
 
 

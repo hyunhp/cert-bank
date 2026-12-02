@@ -5,14 +5,14 @@
 - Opening Bookmarks loads only the exams holding bookmarked ids (id ranges in exams-index.json).
 - Explanations are fetched once per exam (data/explanations/<EXAM>.json?v=<e>), prefetched when idle.
 - Revealing explanations stays smooth on a 4x-throttled CPU (no long frames; a diagram gets a wider limit).
-    python3 tools/loading_perf_test.py
+    python3 tools/tests/loading_perf_test.py
 """
 import json, pathlib, re, sys
 from playwright.sync_api import sync_playwright
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from testkit import serve, Checker
 
-ROOT = str(pathlib.Path(__file__).resolve().parents[1])
+ROOT = str(pathlib.Path(__file__).resolve().parents[2])
 srv, BASE = serve(ROOT)
 index = json.load(open(pathlib.Path(ROOT, "data", "exams-index.json"), encoding="utf-8"))
 diag_ids = set(json.load(open(pathlib.Path(ROOT, "diagrams", "index.json"), encoding="utf-8"))["ids"])

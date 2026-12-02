@@ -15,9 +15,9 @@ They are rendered in the browser by `js/diagram.js` from small grid specs in `di
 | `tools/diagrams/build_assets.py` | Regenerates the sprite and manifest. Run after any spec or module change. |
 | `tools/diagrams/fetch_icons.py` | Downloads the vendor icon packs (pinned, hash-checked) into `~/.cache/cert-bank-icons`. |
 | `tools/diagrams/check.py` | Consistency + layout lint in a real browser, optional screenshots. |
-| `tools/diagrams/rejected.txt` | Candidates reviewed and deliberately left without a diagram. |
+| `tools/diagrams/screening/rejected.txt` | Candidates reviewed and deliberately left without a diagram. |
 | `tools/diagrams/preview.html` | Renders every diagram with lint results (serve the repo root over HTTP). |
-| `tools/diagrams/selection.json` | Which SAA/SAP questions get a diagram and why. |
+| `tools/diagrams/screening/selection.json` | Which SAA/SAP questions get a diagram and why. |
 
 ## Spec format
 ```json
@@ -117,7 +117,7 @@ python3 tools/diagrams/dsl.py                                     # src/*.txt ->
 python3 tools/diagrams/fetch_icons.py                             # once per machine: icon packs -> ~/.cache
 python3 tools/diagrams/build_assets.py                            # sprites + manifest (packs from the cache)
 python3 tools/diagrams/check.py --shots /tmp/diagram-shots        # must print OK
-python3 tools/diagrams/site_test.py                               # must print FAILS: []
+python3 tools/tests/diagrams_site_test.py                               # must print FAILS: []
 ```
 `build_assets.py` without some or all packs still works: icons already in a sprite are reused, so
 only brand-new icons need their pack. Samples per vendor: `src/v-samples.txt`.

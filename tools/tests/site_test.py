@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright
 sys.path.insert(0, os.path.dirname(__file__))
 from testkit import serve, Checker
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 BASE_URL = "https://hyunhp.github.io/cert-bank/"
 C = Checker()
 
