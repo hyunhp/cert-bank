@@ -9,7 +9,7 @@ Amazon Web Services, Palantir Technologies, Microsoft, Google, Databricks, Hashi
 
 | | 내용 | 링크 |
 |---|---|---|
-| **문제은행** | 상세 해설이 달린 <!-- bank:total -->객관식 문항 15,300여 개<!-- /bank:total --> | [열기](https://hyunhp.github.io/cert-bank/) |
+| **문제은행** | 상세 해설이 달린 <!-- bank:total -->객관식 문항 15,600여 개<!-- /bank:total --> | [열기](https://hyunhp.github.io/cert-bank/) |
 | **학습 가이드** | 시험별 Day 단위 학습 계획: 핵심 개념, 시험 포인트, 확인 문제 2개, 한 줄 요약 | [열기](https://hyunhp.github.io/cert-bank/study.html) |
 
 ## 사용 방법
@@ -61,6 +61,7 @@ Amazon Web Services, Palantir Technologies, Microsoft, Google, Databricks, Hashi
 |  |  | GCP-GAIL Generative AI Leader | 340 | 15 |
 |  | Associate | GCP-ACE Associate Cloud Engineer | 335 | 22 |
 |  | Professional | GCP-PCA Professional Cloud Architect | 334 | 26 |
+|  |  | GCP-PAA Professional Agentic Architect | 275 | 23 |
 |  |  | GCP-PDE Professional Data Engineer | 285 | 22 |
 |  |  | GCP-PSE Professional Cloud Security Engineer | 335 | 23 |
 | Databricks | Associate | DBX-DEA Data Engineer Associate | 285 | 20 |

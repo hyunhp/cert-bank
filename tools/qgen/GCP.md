@@ -100,20 +100,20 @@ Preview or Limited Preview, keep out of keys (a G: line may name the stage when 
   integration with Agent Gateway (Preview); token management policies and extension bindings ("coming soon").
 - Semantic governance policies (Preview) and their metrics; Agent Anomaly Detection; Monitor content security.
 - Agent Identity API `agentidentity.googleapis.com` (Preview, replaces IAM Connectors API), "Create and deploy an agent with Agent CLI and
-  Agent Identity" (Preview), agent access to sandboxes; auth manager 3-legged OAuth / API key (`iam/docs/auth-with-3lo`) and
-  "Authenticate MCP servers with 3LO" (Preview). Key OAuth 2.0 as the pattern, not these preview features.
+  Agent Identity" (Preview), agent access to sandboxes; "Authenticate MCP servers with 3LO" (Preview). The IAM auth manager (3LO / API key) and
+  agent own-identity auth to external services are GA per IAM release notes 2026-08-22 (checked 2026-12-02); some pages still
+  carry stale "(preview)" labels, so check release notes before keying.
 - Agent Retrieval remote MCP server, SearchDocuments API, RAG Engine with Vector Search 2.0, RAG metadata search, Feature Store with
   RAG, RAG in Live API, Vector Search import from BigQuery.
 - Agent Runtime revisions and traffic management, LlamaIndex template; Example Store; feedback service; Agent Garden; Managed Agents
   API; CodeMender; Gemini Enterprise connectors for Knowledge Catalog, Google Groups and Notebook; CX Agent Studio Google Maps tools.
 - Model names and versions (any `-preview` model), prices, quotas and limits (e.g. 5,000 registry resources per gateway) never keyed.
 
-Sources gap (2026-12-02): Antigravity skills/plugins/hooks/rules/subagents (guide 2.2), Agents CLI "agent vs human mode" (3.1), ADK
-internals and evalset files (adk.dev / google.github.io/adk-docs), the A2A and MCP specifications (a2a-protocol.org,
-modelcontextprotocol.io) are documented outside docs.cloud.google.com, and those hosts are blocked by the network policy here.
-Until the owner allows them, write those questions only from what docs.cloud.google.com states (Agents CLI quickstart: setup with
-`uvx`, the `google-agents-cli-*` skills for scaffold, ADK code, eval and deploy; AI developer tools overview: Antigravity app, CLI and
-IDE extensions, enterprise gateway) and keep to concepts, not file names or flags.
+Sources (owner 2026-12-02): besides docs.cloud.google.com and the exam guide, these official hosts are allowed for this exam:
+antigravity.google (skills, rules, hooks, subagents, plugins), google.github.io/agents-cli and google.github.io/adk-docs, adk.dev,
+a2a-protocol.org, modelcontextprotocol.io, developers.google.com. Preview/experimental there is never keyed (Antigravity
+`/teamwork` and `/swarm`; Agents CLI extensions v1alpha1 and `eval dataset|analyze|optimize|submit`). Docs disagree on skill counts
+and eval file names: never key them.
 
 Writing rules (in addition to the shared ones below):
 - Professional depth: the architect's design choice and its trade-off (reliability, latency, cost, security, scalability, effort),

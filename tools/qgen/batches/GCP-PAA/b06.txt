@@ -1,0 +1,630 @@
+# GCP-PAA b06: T3.2 agent permissions (Agent Identity vs service accounts, least privilege), Google Cloud MCP servers,
+# custom and database MCP servers, Agent Registry for MCP servers; T3.3 MCP vs A2A, A2A tasks and Agent Cards,
+# multi-agent design patterns (sequential, parallel, loop, critique, coordinator, hierarchical, swarm, ReAct), ADK workflows
+# src: https://services.google.com/fh/files/misc/professional_agentic_architect_exam_guide_english.pdf
+# src: https://docs.cloud.google.com/gemini-enterprise-agent-platform/govern/agent-identity-overview
+# src: https://docs.cloud.google.com/gemini-enterprise-agent-platform/govern/compare-agent-identity-service-accounts
+# src: https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/runtime/agent-identity
+# src: https://docs.cloud.google.com/mcp/overview
+# src: https://docs.cloud.google.com/mcp/access-control
+# src: https://docs.cloud.google.com/mcp/control-mcp-use-iam
+# src: https://docs.cloud.google.com/mcp/supported-products
+# src: https://docs.cloud.google.com/run/docs/host-mcp-servers
+# src: https://docs.cloud.google.com/run/docs/ai/a2a-agents
+# src: https://docs.cloud.google.com/agent-registry/overview
+# src: https://docs.cloud.google.com/agent-registry/register-mcp-servers
+# src: https://docs.cloud.google.com/agent-registry/a2a-protocol
+# src: https://docs.cloud.google.com/architecture/choose-design-pattern-agentic-ai-system
+# src: https://docs.cloud.google.com/architecture/multiagent-ai-system
+# src: https://docs.cloud.google.com/architecture/choose-agentic-ai-architecture-components
+# src: https://docs.cloud.google.com/gemini-enterprise-agent-platform/build/adk
+
+@ GCP-PAA D3 T3.2 advanced comparison
+S: A bank runs three ADK agents on Agent Runtime that share one service account with a downloaded key. Security now requires a separate principal per agent, credentials that cannot be replayed if copied out of the runtime, no impersonation of the agent's principal, and audit logs that show the agent itself. Which identity design fits?
+A: Deploy each agent with Agent Identity and grant IAM roles directly to each agent's principal identifier
+B: Create one service account per agent, store each key in Secret Manager and rotate the keys every 30 days
+C: Keep the shared service account and add IAM conditions that check the calling agent's display name
+D: Let each agent impersonate a dedicated service account through the Service Account Token Creator role
+K: A
+G: ## Why agents get their own identity type
+Service accounts were designed for deterministic backend workloads. They are often shared across workloads, can be impersonated, and allow long-lived keys that can be exfiltrated. An agent behaves more like a digital worker: it reasons, calls tools and may act for users.
+**Agent Identity** gives every deployed agent a unique, cryptographically attested **SPIFFE** identity tied to the agent's lifecycle:
+- Agent identities are not shared by default, **cannot be impersonated** and do not allow long-lived keys.
+- Google Cloud access tokens are **bound to the agent's X.509 certificate**; a Google-managed Context-Aware Access policy enforces mTLS binding, so a stolen token cannot be replayed outside the trusted runtime.
+- Audit logs record the agent's own principal (and, for delegated actions, the user too).
+## Granting access
+The principal looks like `principal://agents.global.org-ORG_ID.system.id.goog/resources/aiplatform/projects/PROJECT_NUMBER/locations/REGION/reasoningEngines/AGENT_ID`. You grant IAM roles to that identifier, one agent at a time, for least privilege.
+W: Agent Identity per agent: each agent gets a non-shareable, non-impersonable principal with certificate-bound tokens that cannot be replayed elsewhere, and roles granted to that principal give per-agent least privilege and clear audit attribution.
+X: B=Per-agent service account keys: separate accounts fix sharing, but downloaded keys remain long-lived bearer credentials that work from anywhere, which breaks the no-replay requirement even with rotation.
+C=Conditions on a shared account: all three agents still use one principal and one key, so audit logs cannot tell them apart and a leaked key still grants every agent's access.
+D=Service account impersonation: impersonation is exactly what the requirement forbids, and the audit trail shows the impersonated service account rather than an agent-specific identity.
+T: For agents, use Agent Identity: a unique, non-impersonable SPIFFE principal per agent with certificate-bound tokens, instead of shared or key-based service accounts.
+V: Agent Identity, Agent Runtime, IAM
+
+@ GCP-PAA D3 T3.2 advanced use-case
+S: A platform team deploys about 25 agents with Agent Identity on Agent Runtime in one project, and more arrive every month. Every agent needs to write logs and metrics and consume project quota. Only the claims agent may read the claims dataset in BigQuery. The team wants the baseline in place before new agents are deployed, without granting data access broadly. Which TWO grants should the architect make? (Select TWO)
+A: Grant the logging, metrics and quota roles once to the principal set that covers all Agent Runtime agents in the project
+B: Grant read access on the claims dataset only to the claims agent's own principal identifier, bound at the dataset level
+C: Grant read access on the claims dataset to the principal set of all agents and use system instructions to stop other agents
+D: Wait until each agent is deployed and grant the baseline roles one by one, because principal sets need existing agents
+E: Create one shared service account with the baseline and data roles and attach it to every agent instead of Agent Identity
+K: A,B
+G: ## Principals and principal sets for agents
+With Agent Identity each Agent Runtime agent has its own principal (`principal://...reasoningEngines/AGENT_ID`). IAM also accepts a **principal set** that matches every Agent Runtime agent in a project, for example `principalSet://agents.global.org-ORG_ID.system.id.goog/attribute.platformContainer/aiplatform/projects/PROJECT_NUMBER`, or every agent in an organization.
+## Recommended split
+- Grant **common, low-risk permissions** (quota through Service Usage Consumer, log writing, metric writing, model access) to the principal set, so every new agent works on deployment.
+- Grant **sensitive permissions such as data access** narrowly to the individual agent's principal.
+- These grants can be made at any time after the first use of agent identity in the organization or project, so they can be set **before** an agent is deployed.
+## Example
+`roles/logging.logWriter` and `roles/monitoring.metricWriter` go to the project-wide principal set; BigQuery Data Viewer on the `claims` dataset goes only to the claims agent's principal.
+W: A=Baseline to the principal set: one grant covers every current and future Agent Runtime agent in the project, so new agents get logging, metrics and quota without per-agent work.
+B=Data access to one principal: binding the dataset role to the claims agent's own identifier keeps sensitive access least-privilege and auditable to that agent.
+X: C=Data access to all agents: a system instruction is not an access control; any agent that is manipulated or misbehaves could still read the claims dataset.
+D=Wait for deployment: principal-set grants can be made before agents exist (after the first use of agent identity in the project), so waiting adds toil and delays.
+E=Shared service account: this reintroduces a shared, over-permissioned principal that gives every agent the claims data access the requirement restricts.
+T: Grant shared baseline roles to the project's agent principal set and sensitive data roles to the single agent principal that needs them.
+V: Agent Identity, IAM, BigQuery
+
+@ GCP-PAA D3 T3.2 applied troubleshooting
+S: An agent uses the BigQuery remote MCP server to read table metadata. Its identity holds the MCP Tool User role on the project, yet every call to the metadata tool returns a permission error. Logs show the request reached the MCP server. What should the architect grant?
+A: A BigQuery role that includes the needed permissions, such as bigquery.datasets.get, on the datasets the agent reads
+B: The MCP Tool User role at the organization level, because tool calls are evaluated against the organization's policy
+C: The Agent Registry API Editor role, because each tool call must be authorized by the MCP server's registry entry
+D: A Model Armor template on the MCP server, because unscreened tool calls are rejected before reaching BigQuery
+K: A
+G: ## Two permission checks for Google Cloud MCP tools
+When an agent uses a Google Cloud remote MCP server, IAM checks two things for each `tools/call`:
+- `mcp.tools.call` on the project, included in **MCP Tool User** (`roles/mcp.toolUser`);
+- the normal permissions of the **underlying product** on the resource the tool touches.
+Both must pass. The docs give this exact case: a caller with `mcp.tools.call` but without `bigquery.datasets.get` fails to read a dataset's metadata; a caller with `bigquery.datasets.get` but without `mcp.tools.call` fails too.
+## Why this design matters
+The MCP server is not a privilege escalation path: an agent can do through MCP only what its identity could do through the product API. Least privilege is therefore set on the data (dataset-level roles), not on the MCP endpoint alone.
+W: Product permissions on the resource: MCP Tool User only allows calling MCP tools; the agent still needs BigQuery permissions such as bigquery.datasets.get on the datasets the tool reads.
+X: B=Organization-level MCP Tool User: the agent already has mcp.tools.call on the project; granting it higher up does not add the missing BigQuery permission.
+C=Agent Registry API Editor: this role lets a principal register and edit registry resources; tool calls are authorized by IAM on the MCP service and the product, not by the registry entry.
+D=Model Armor template: Model Armor screens content for threats; it is optional and does not cause permission errors when absent.
+T: A Google Cloud MCP tool call needs both mcp.tools.call (MCP Tool User) and the underlying product permissions on the resource.
+V: Google Cloud MCP servers, BigQuery, IAM
+
+@ GCP-PAA D3 T3.2 advanced use-case
+S: A data team lets agents in its analytics project use Google Cloud remote MCP servers. Governance wants agents to use only the BigQuery MCP tools in that project and no other Google Cloud MCP servers, even if someone later enables more APIs, and wants the guardrail kept outside agent code. Which control fits?
+A: An IAM deny policy on mcp.tools.call whose condition denies every call where resource.service is not bigquery.googleapis.com
+B: An IAM allow policy that grants MCP Tool User with a condition on resource tags, combined with the resource.service attribute
+C: A system instruction in every agent that lists BigQuery as the only Google Cloud service the model may call through MCP
+D: Disabling the Agent Registry API in the project so that agents cannot discover any Google Cloud MCP server other than BigQuery
+K: A
+G: ## Controlling Google Cloud MCP use with IAM
+Google Cloud remote MCP servers support IAM allow and deny policies with MCP-specific attributes on the `mcp.tools.call` permission:
+- `resource.service` (for example `bigquery.googleapis.com`) and `tool.name`, usable in allow and deny policies;
+- `tool.isReadOnly` and `request.auth.oauth.client_id`, usable in deny policies.
+## Allow one service only
+The documented pattern is a **deny policy** on `mcp.googleapis.com/tools.call` with a denial condition like `!(resource.service == 'bigquery.googleapis.com')`. Every other service's MCP tools are denied for the covered principals, including services enabled later, and deny policies override allow grants.
+## Limits to remember
+- These attributes are enforced only for `mcp.tools.call`.
+- Tags cannot be mixed with `resource.service` or other MCP attributes in one condition.
+- `resource.service` and `tool.name` policies are managed with the gcloud CLI, not the console.
+- IAM cannot control non-Google Cloud MCP servers; those need other controls such as Agent Gateway policies.
+W: Deny policy on resource.service: a deny rule on mcp.tools.call that excludes everything except the BigQuery service blocks all other Google Cloud MCP servers centrally and keeps working when new APIs are enabled.
+X: B=Allow policy mixing tags and service: tags cannot be combined with resource.service in an MCP condition, and an allow grant alone can be widened later by another binding.
+C=System instruction: prompt text is not enforced by IAM, so a manipulated or buggy agent could still call other MCP servers.
+D=Disable Agent Registry: discovery is not the access check; an agent that knows an MCP endpoint can still call it, and disabling the registry removes governance rather than adding it.
+T: Restrict Google Cloud MCP use per service with an IAM deny policy on mcp.tools.call conditioned on resource.service.
+V: Google Cloud MCP servers, IAM
+
+@ GCP-PAA D3 T3.2 applied troubleshooting
+S: A team wrote a custom MCP server for its order system that communicates over standard input and output, and it worked with a desktop MCP client. They deployed it to Cloud Run so agents on Agent Runtime could share it, but no agent can connect. What should they change first?
+A: Rebuild the server to use the streamable HTTP transport, because Cloud Run cannot host MCP servers that use stdio
+B: Move the server to a Compute Engine VM, because Cloud Run cannot host MCP servers of any transport for remote agents
+C: Register the Cloud Run service in Agent Registry, because agents cannot connect to an MCP server until it is registered
+D: Allow unauthenticated invocations on the service, because remote MCP clients cannot send identity tokens to Cloud Run
+K: A
+G: ## Local versus remote MCP servers
+- **Local** MCP servers usually run on the same machine as the client and talk over **stdio** (standard input and output streams).
+- **Remote** MCP servers run on a service's infrastructure and expose an **HTTP endpoint**, using streamable HTTP (or the older SSE) transport.
+Cloud Run hosts MCP servers that use **streamable HTTP**, but **not** servers that use stdio. A stdio server works with a desktop client because both run as local processes; on Cloud Run there is no shared process to pipe into.
+## Securing the remote server
+By default a Cloud Run URL requires callers with the Cloud Run Invoker role. Agents authenticate with an OIDC ID token whose audience matches the service's `run.app` URL (or a custom audience); local developers can use the Cloud Run proxy, and IAP is another option.
+W: Streamable HTTP transport: Cloud Run supports remote MCP servers over streamable HTTP only, so the stdio server must be switched to an HTTP transport before any remote agent can reach it.
+X: B=Compute Engine VM: Cloud Run is a documented host for custom MCP servers; the problem is the transport, which a VM would not fix for remote agents either.
+C=Agent Registry first: registration helps discovery and governance, but a registered stdio server is still unreachable over the network.
+D=Allow unauthenticated: remote MCP clients can send ID tokens; opening the service removes access control without fixing the stdio transport.
+T: A custom MCP server shared by remote agents on Cloud Run must use the streamable HTTP transport, not stdio.
+V: Cloud Run, Model Context Protocol (MCP)
+
+@ GCP-PAA D3 T3.2 applied use-case
+S: Five agent teams each embed their own SQL connection code for AlloyDB for PostgreSQL and MongoDB, and every query change forces a redeploy of every agent. The architect wants database tools defined once, shared across agents, updated without redeploying the agents, with connection pooling and authentication handled for them. Which approach fits?
+A: Use MCP Toolbox for Databases as the central place to define and update the database tools that agents share
+B: Cache the query results in Memorystore for Redis so agents can read the shared results instead of querying databases
+C: Package the SQL connection code as a shared Python library that every agent team imports at build time and redeploys
+D: Load the queries into Memory Bank as memories so each agent recalls the latest SQL statements during a conversation
+K: A
+G: ## Database tools as a shared service
+When many agents need the same database access, embedding connection code in each agent creates duplication, inconsistent security and a redeploy for every change.
+Google's multi-agent reference architecture recommends **MCP Toolbox for Databases** for this case:
+- It provides a **centralized location to store and update database tools**.
+- Tools can be **shared across agents** and **updated without redeploying the agents**.
+- It handles complexities such as **connection pooling and authentication**.
+- It includes tools for Google Cloud databases such as AlloyDB for PostgreSQL and for third-party databases such as MongoDB.
+Agents reach the tools over MCP, so the reasoning code stays independent of how each query is implemented.
+W: MCP Toolbox for Databases: it centralizes database tool definitions, shares them across agents over MCP, lets the team update tools without redeploying agents and handles pooling and authentication.
+X: B=Memorystore cache: a cache can speed up repeated reads but does not define tools, cannot run new queries and leaves the per-agent connection code in place.
+C=Shared library: a library removes copy-paste but still compiles the queries into every agent, so each change still requires rebuilding and redeploying all of them.
+D=Memory Bank: Memory Bank stores user and conversation memories for personalization; it is not a tool runtime and cannot execute or govern database queries.
+T: Use MCP Toolbox for Databases to share database tools across agents and update them without redeploying the agents.
+V: MCP Toolbox for Databases, AlloyDB for PostgreSQL
+
+@ GCP-PAA D3 T3.2 advanced troubleshooting
+S: A team enabled the Compute Engine API in its governance project and wants to apply an IAP access policy to the Compute Engine remote MCP server that agents discover in Agent Registry. Lookups and policy commands that specify us-central1 return NOT_FOUND. Separately, compliance requires that the registry metadata for this server be kept in an EU region. Which TWO actions address these needs? (Select TWO)
+A: Query the automatically registered server and apply its IAP policy in the global location, where its single McpServer resource lives
+B: For residency, manually register the MCP server with its regional endpoint URL in the EU region and apply the IAP policy there
+C: Disable and re-enable the Compute Engine API in us-central1 so that Agent Registry creates a regional McpServer resource there
+D: Configure a management boundary on the folder so that automatic registration creates one McpServer resource in every region
+E: Upload the Compute Engine tool specifications to the registry by hand, because Google Cloud MCP servers are not registered automatically
+K: A,B
+G: ## Automatic registration of Google Cloud MCP servers
+Google and Google Cloud remote MCP servers are **registered automatically** in Agent Registry: when you enable an API with MCP support, such as Compute Engine, its MCP server and tools become discoverable immediately, with no tool specifications to upload.
+## Where the resource lives
+- Agent Registry creates the automatically registered `McpServer` resource **only in the `global` location**.
+- If the service has regional endpoints, their URLs are listed in the `interfaces` field of that single global resource.
+- Queries or IAP policies that name a region such as `us-central1` therefore return `NOT_FOUND`.
+## Data residency
+If registry metadata must stay in a region, **manually register** the MCP server with its regional endpoint URL in that region and apply the IAP policy in the same region.
+W: A=Use the global location: the automatically registered McpServer exists only in global, so lookups and IAP policies must target global.
+B=Manual regional registration: registering the server with its regional endpoint in the EU region keeps the registry metadata there, and the IAP policy is applied in that same region.
+X: C=Re-enable the API regionally: enabling an API is project-wide and automatic registration still creates only the global resource.
+D=Management boundary: a boundary aggregates components across projects; it does not create per-region copies of Google Cloud MCP servers.
+E=Upload tool specifications: Google Cloud MCP servers are registered automatically with their tools, so manual uploads are unnecessary and do not change the location.
+T: Automatically registered Google Cloud MCP servers live only in global; register manually in a region when registry metadata must stay there.
+V: Agent Registry, Google Cloud MCP servers, Identity-Aware Proxy
+
+@ GCP-PAA D3 T3.2 applied comparison
+S: An operations agent must list Cloud Storage objects and update Firestore documents. A developer proposes writing a custom MCP server on Cloud Run that wraps both APIs. The architect wants no MCP infrastructure to operate, IAM-based access control, Cloud Audit Logs for tool calls and automatic discovery in Agent Registry. Which option fits?
+A: Enable the Cloud Storage and Firestore APIs and connect the agent to their Google Cloud remote MCP servers
+B: Build the custom MCP server on Cloud Run as proposed and register it manually in Agent Registry afterwards
+C: Deploy the MCP server as a local stdio process inside the agent's container so that no endpoint is exposed
+D: Expose both APIs through Apigee as one MCP server so that the agent sees a single combined set of tools
+K: A
+G: ## Three ways to give agents MCP tools
+Google's architecture guidance lists:
+- **Google Cloud MCP servers**: remote MCP servers fully managed by Google for Google and Google Cloud services. They scale statelessly and integrate with IAM and Cloud Audit Logs.
+- **Third-party remote MCP servers**: hosted and managed by another provider for external APIs.
+- **Self-hosted MCP servers**: your own server on Cloud Run or GKE, for proprietary logic or APIs without an MCP server.
+## Google Cloud MCP server features
+- Enabling a supported product API (Cloud Storage and Firestore are on the supported products list) makes the server available; it is **registered automatically** in Agent Registry.
+- Access is controlled with IAM (MCP Tool User plus the product's own roles), with monitoring in Cloud Monitoring and records in Cloud Audit Logs.
+- Some servers offer toolsets so an agent loads only the tools it needs.
+W: Google Cloud remote MCP servers: they are Google-managed, governed by IAM, logged in Cloud Audit Logs and registered automatically when the product API is enabled, which meets every requirement with no server to run.
+X: B=Custom Cloud Run server: it works, but the team must build, patch, scale and secure the server and write its own tool definitions, which is the MCP infrastructure the architect wants to avoid.
+C=Local stdio process: a server bundled in the container is still code to maintain, is not discoverable in Agent Registry and gains no central IAM policy for tool calls.
+D=Apigee as MCP server: publishing an existing API through Apigee suits your own APIs; for Google Cloud services it adds a layer to run instead of using the managed servers.
+T: For Google Cloud services, prefer Google Cloud remote MCP servers over custom wrappers: managed, IAM-governed, audited and auto-registered.
+V: Google Cloud MCP servers, Cloud Storage, Firestore, Agent Registry
+
+@ GCP-PAA D3 T3.3 applied comparison
+S: A travel company's planner agent must hand multi-day itinerary work to a partner airline's agent. The partner agent plans with its own model, tools and memory, and the partner will not reveal its prompts or tools. Itinerary tasks can run for minutes and report progress. Which integration should the architect choose?
+A: Call the partner agent over the Agent2Agent protocol, sending messages and tracking the returned task
+B: Ask the partner to expose its internal tools on an MCP server that the planner agent calls one by one
+C: Share one Memory Bank instance between both agents so each reads the other's progress as memories
+D: Copy the partner agent's instructions into a sub-agent that runs inside the planner agent's own code
+K: A
+G: ## MCP and A2A solve different problems
+- **Model Context Protocol (MCP)** standardizes **client-to-server tool execution**: an agent connects to an MCP server to call deterministic tools and read structured resources.
+- **Agent2Agent (A2A)** standardizes **peer-to-peer communication between agents**: an A2A client sends natural-language or structured messages and receives stateful **task** updates or artifacts, **without visibility into the remote agent's model, memory or reasoning loop**.
+A2A lets agents built with different frameworks, by different vendors and on separate servers work together as peers without exposing their internal state or logic.
+## Rule of thumb
+If you need a capability that you will orchestrate step by step, use a tool (MCP). If you need another agent to own a goal and reason about it, delegate a task (A2A).
+W: Agent2Agent protocol: A2A delegates the whole goal to the partner's agent as an opaque peer and returns task status and artifacts, so the partner keeps its prompts, tools and memory private.
+X: B=Partner tools over MCP: this would require the partner to expose the internal tools it refuses to share and would move the planning logic into the travel company's agent.
+C=Shared Memory Bank: memories personalize one agent's conversations; they are not a delegation or task-tracking channel between organizations.
+D=Copied sub-agent: the partner's instructions and tools are not available to copy, and a local copy would not use the partner's live systems.
+T: Use A2A to delegate goals to an opaque peer agent; use MCP when your agent calls tools directly.
+V: Agent2Agent (A2A) protocol, Model Context Protocol (MCP)
+
+@ GCP-PAA D3 T3.3 applied comparison
+S: An insurer is designing integrations for its claims coordinator agent. Which TWO of these integrations are better modeled as MCP tool calls than as A2A delegation to another agent? (Select TWO)
+A: Converting a claim amount between currencies with a deterministic exchange-rate lookup that returns one number
+B: Reading the schema of the policy database as a structured resource before the agent composes a query
+C: Handing a complex fraud investigation to another team's agent that plans its own steps over several minutes
+D: Asking a broker's agent at a partner company to negotiate settlement terms using its own private policies
+E: Delegating a medical-records review to a specialist agent that keeps its own model, memory and tool choices
+K: A,B
+G: ## Tools versus peer agents
+Agent Registry's A2A guidance contrasts the two open standards:
+- **MCP**: client-to-server **tool execution**; the agent calls **deterministic tools** and reads **structured data resources** exposed by an MCP server (MCP servers can also expose prompts).
+- **A2A**: peer-to-peer messaging with a **remote agent** that owns the task; the client receives task updates and artifacts without seeing the remote model, memory or reasoning.
+## Applying it
+- A currency conversion or a schema read has one well-defined input and output: a tool.
+- An investigation, a negotiation or a specialist review needs another agent's own reasoning over time: a task for a peer agent.
+W: A=Exchange-rate lookup: a deterministic function with a single result is a classic MCP tool the coordinator calls directly.
+B=Database schema read: MCP lets an agent read structured data resources from a server, and a schema is a well-defined resource the coordinator reads directly before composing a query.
+X: C=Fraud investigation: a multi-step goal planned by another team's agent fits A2A task delegation, not a single tool call.
+D=Partner negotiation: the partner agent applies private policies and reasoning, so it is an opaque peer reached over A2A.
+E=Specialist review: an agent with its own model, memory and tool choices is delegated a task over A2A rather than wrapped as a tool.
+T: Deterministic operations and data resources are MCP tools; goals that another agent reasons about are A2A tasks.
+V: Model Context Protocol (MCP), Agent2Agent (A2A) protocol
+
+@ GCP-PAA D3 T3.3 advanced troubleshooting
+S: An orchestrator sends a mortgage pre-check to a remote A2A agent. Midway, the remote agent needs the applicant's employment start date and returns a task in TASK_STATE_INPUT_REQUIRED. The orchestrator code treats any non-completed state as failure and sends a brand-new message, so the remote agent restarts the pre-check from scratch and duplicates its work. Which change fixes this behavior?
+A: Treat the state as paused and send the missing date as a follow-up message on the same taskId and contextId
+B: Treat the state as terminal and call CancelTask, then send a new message that includes every field up front
+C: Poll GetTask in a loop until the remote agent finds the employment start date by itself and finishes the task
+D: Switch the call to SendStreamingMessage so that the remote agent no longer pauses tasks that are missing inputs
+K: A
+G: ## A2A task states
+A2A tracks each unit of work as a **task** (`taskId`) inside a conversation (`contextId`). States fall into three groups:
+- **Active**: `TASK_STATE_SUBMITTED`, `TASK_STATE_WORKING`.
+- **Paused**: `TASK_STATE_INPUT_REQUIRED` (waiting for follow-up input, clarification or human confirmation **on the same `taskId` and `contextId`**) and `TASK_STATE_AUTH_REQUIRED` (waiting for authentication or user consent for a downstream resource).
+- **Terminal**: `COMPLETED`, `FAILED`, `CANCELED`, `REJECTED`.
+## Handling a pause
+A paused task keeps its progress. The client supplies what was asked for by sending a message that references the same task and context, and the remote agent resumes where it stopped.
+## Example
+The orchestrator asks the user (or a system of record) for the start date, then sends it with the existing `taskId`; the pre-check continues instead of starting over.
+W: Resume the paused task: INPUT_REQUIRED is a paused state, and answering on the same taskId and contextId lets the remote agent continue the work it has already done.
+X: B=Cancel and resend: INPUT_REQUIRED is not terminal; cancelling discards progress, and the orchestrator may not know every field the remote agent will need in advance.
+C=Poll until done: the task stays paused waiting for input; polling only reads the state and the remote agent will not invent the missing date.
+D=Streaming instead: streaming delivers live updates of the same task lifecycle; the remote agent still pauses when it needs input.
+T: In A2A, INPUT_REQUIRED and AUTH_REQUIRED are paused states that the client resolves on the same taskId and contextId, not failures.
+V: Agent2Agent (A2A) protocol
+
+@ GCP-PAA D3 T3.3 applied troubleshooting
+S: An orchestrator streams updates from a remote A2A agent that books freight capacity. When the orchestrator's network connection drops mid-task, it sends the original request again, and the carrier sometimes ends up with two bookings. How should the orchestrator reconnect?
+A: Reconnect to the existing task with SubscribeToTask or check it with GetTask, using the saved taskId
+B: Resend the same request with SendMessage and rely on the remote agent to merge the duplicate bookings
+C: Call GetExtendedAgentCard after each drop so that the remote agent replays the stream from the start
+D: Call CancelTask after every dropped connection and then send a fresh request with a new contextId
+K: A
+G: ## Tasks outlive connections
+In A2A, a `SendMessage` or `SendStreamingMessage` call creates a **task** with its own `taskId`. The task keeps running on the remote agent even if the client's stream is interrupted.
+Core operations for following a task:
+- `GetTask`: check the current status and retrieve outputs of an existing task.
+- `SubscribeToTask`: reconnect to a running task and stream live updates until it pauses or finishes.
+- `CancelTask`: ask the agent to stop an in-progress task, when supported.
+## Design rule
+Persist the `taskId` when the task is created. After a disconnect, resubscribe or poll that task instead of sending the request again, which would create a second task and repeat side effects such as a booking.
+W: Reconnect by taskId: SubscribeToTask resumes streaming from the task that is still running, and GetTask reads its status and outputs, so no second booking task is created.
+X: B=Resend the request: a new message starts a new task, which is exactly what produces the duplicate booking.
+C=Extended Agent Card: the extended card returns extra capability details for authenticated clients; it does not replay or resume task output.
+D=Cancel and restart: cancelling may abort a booking that was about to succeed, and a new request still risks repeating side effects.
+T: After a dropped A2A stream, reconnect to the saved taskId with SubscribeToTask or GetTask rather than resending the request.
+V: Agent2Agent (A2A) protocol
+
+@ GCP-PAA D3 T3.3 applied troubleshooting
+S: A help-desk orchestrator calls a remote A2A troubleshooting agent several times during one user conversation. The remote agent treats each follow-up as if it had never seen the earlier messages, asking again for the device model. Traces show the orchestrator generates a new contextId for every message. What should change?
+A: Reuse one contextId for all related messages in the conversation and let each unit of work get its own taskId
+B: Reuse the first taskId for every later request so the remote agent stores all messages as one single task
+C: Copy the full transcript into each message and keep creating a new contextId, because A2A agents are stateless
+D: Store the device model in the orchestrator's Memory Bank so that the remote agent reads it from the memories
+K: A
+G: ## Two identifiers in A2A
+- **Context ID (`contextId`)**: groups related multi-turn interactions within a shared session, so the remote agent can **preserve conversational context** across sequential requests.
+- **Task ID (`taskId`)**: identifies one specific unit of work created when the client sends a message.
+## What goes wrong
+A new `contextId` per message tells the remote agent that each message starts a new conversation, so it cannot connect "it still won't boot" to the device model given earlier.
+## Correct use
+Keep one `contextId` for the conversation; each new request can create a new task inside that context, and a paused task is continued on its own `taskId`.
+W: One contextId per conversation: the context ID is what lets the remote agent keep conversational continuity across requests, while separate taskIds track each unit of work.
+X: B=Reuse one taskId: a task is a single unit of work; forcing every request into a finished or unrelated task misuses the lifecycle instead of using the context identifier meant for continuity.
+C=Resend the transcript: it inflates every request and works around the protocol; A2A already provides contextId for multi-turn continuity.
+D=Orchestrator Memory Bank: the remote agent does not read the orchestrator's memories, since A2A peers do not share internal memory.
+T: Keep one A2A contextId for a multi-turn conversation; use taskIds for individual units of work.
+V: Agent2Agent (A2A) protocol
+
+@ GCP-PAA D3 T3.3 applied use-case
+S: A payments company publishes an A2A agent for partners. Any client may see its basic skills, but extra skills and details for refund operations must be visible only to authenticated clients. How should the company describe the agent?
+A: Publish a basic Agent Card and an extended Agent Card that authenticated clients retrieve from the agent's endpoint
+B: Publish two separate A2A agents with different names so unauthenticated partners cannot find the refund agent
+C: Remove the refund skills from the Agent Card and describe them only in the agent's system instruction text
+D: Encrypt the skills section of the public Agent Card and send the decryption key to each approved partner
+K: A
+G: ## Agent Cards
+Every A2A-compliant agent describes its **identity, endpoints and capabilities** in a JSON metadata document called the **Agent Card** (`agent-card.json`). Agent Registry validates the card and indexes its display name, description, version, transport protocols and inline **skills**, so orchestrators can search capabilities without fetching each card.
+## Extended Agent Card
+Some agents provide an **extended Agent Card** with additional details that are available **only to authenticated clients**. When the card sets `capabilities.extendedAgentCard` to `true`, authenticated clients call `GetExtendedAgentCard` on the agent's runtime endpoint to retrieve those details.
+## Authentication in A2A
+Agent Registry is only the catalog: authentication happens when the client calls the agent, with credentials such as OAuth 2.0 access tokens or OpenID Connect (OIDC) ID tokens. A client that authenticates can then read the extended card; an anonymous client sees only the basic card.
+W: Basic plus extended Agent Card: the public card advertises the basic skills, and the extended card exposes the refund details only to clients that have authenticated.
+X: B=Two separate agents: duplicating the agent doubles maintenance and still exposes the second agent's card unless it is protected, which the extended card already handles.
+C=Instruction text only: clients cannot read a system instruction, so authenticated partners would have no way to discover the refund skills.
+D=Encrypted card section: the documented way to restrict details to authenticated clients is the extended Agent Card; hand-distributing decryption keys adds a custom key-management scheme that registries and other clients cannot use.
+T: Use the extended Agent Card to show extra skills and details only to authenticated A2A clients.
+V: Agent2Agent (A2A) protocol, Agent Registry
+
+@ GCP-PAA D3 T3.3 applied troubleshooting
+S: An orchestrator asks a remote A2A calendar agent to schedule meetings in a user's external calendar. The task returns TASK_STATE_AUTH_REQUIRED, and the orchestrator retries with its own service credentials, which the calendar provider rejects. What is the correct handling?
+A: Have the user complete the authentication and consent flow for the calendar, then continue the same paused task
+B: Treat the state as a terminal failure and report to the user that the calendar agent does not support scheduling
+C: Grant the orchestrator's identity broad roles in the calendar provider so the remote agent can borrow its token
+D: Call CancelTask and resend the request through SendStreamingMessage so that authentication becomes optional
+K: A
+G: ## AUTH_REQUIRED is a pause
+In the A2A task lifecycle, `TASK_STATE_AUTH_REQUIRED` means execution is **paused until the client completes authentication or a user consent flow for a downstream resource**. It is not a terminal state.
+## Acting for a user
+Scheduling in a user's own calendar is user-delegated authority: the user must sign in and consent so that a token scoped to that user is issued (OAuth 2.0 3-legged flow). An agent's or orchestrator's own credentials represent the agent, not the user, so a provider that expects user consent rejects them.
+## Flow
+1. Remote agent returns AUTH_REQUIRED.
+2. Orchestrator surfaces the sign-in and consent step to the user.
+3. After consent, the client continues the same task and the remote agent resumes.
+W: User consent, then resume: AUTH_REQUIRED pauses the task until the user completes the downstream authentication and consent, after which the same task continues.
+X: B=Terminal failure: AUTH_REQUIRED is a paused state, so reporting failure abandons a task that only needs the user's consent.
+C=Borrowed broad credentials: acting on a user's calendar requires that user's delegated authority; sharing an over-privileged orchestrator token breaks least privilege and attribution.
+D=Cancel and stream: streaming changes how updates arrive, not the downstream requirement for user authentication.
+T: A2A AUTH_REQUIRED means the client must complete user authentication or consent and then continue the same task.
+V: Agent2Agent (A2A) protocol, OAuth 2.0
+
+@ GCP-PAA D3 T3.3 applied use-case
+S: A data team builds an ingestion workflow: an extraction agent pulls raw supplier files, a cleaning agent normalizes them and a loading agent writes the results to BigQuery. The steps never change order and run thousands of times a day, so cost and latency matter most. Which multi-agent pattern fits?
+A: A sequential pattern that runs the three agents in a fixed order, each passing its output to the next
+B: A coordinator pattern in which a model decides at runtime which agent should handle the next step
+C: A swarm pattern in which all three agents exchange messages until they agree that the load is done
+D: A hierarchical decomposition in which a root agent plans sub-tasks before delegating to each worker
+K: A
+G: ## Sequential pattern
+The multi-agent **sequential** pattern runs specialized agents in a **predefined, linear order**; the output of one agent is the direct input of the next. Google's example is exactly a data pipeline: extraction, then cleaning, then loading into a database.
+## Trade-offs
+- It can **reduce latency and operational cost** compared with a pattern that uses a model to orchestrate the workflow, because no model call decides the routing.
+- It is **rigid**: it cannot skip unnecessary steps or adapt to dynamic conditions, and one slow step adds to total latency.
+## When it fits
+Highly structured, repeatable processes where the order of operations does not change.
+W: Sequential pattern: the order is fixed and repeatable, so a predefined pipeline avoids routing model calls and gives the lowest cost and latency per run.
+X: B=Coordinator: model-based routing adds model calls and latency to decide an order that never changes.
+C=Swarm: all-to-all debate is the most complex and costly pattern and suits ambiguous problems, not a fixed pipeline.
+D=Hierarchical decomposition: multi-level planning adds many model calls for a task that needs no planning.
+T: Use the sequential pattern for fixed, repeatable pipelines where cost and latency matter more than flexibility.
+V: Agent Development Kit (ADK)
+
+@ GCP-PAA D3 T3.3 applied use-case
+S: A retailer analyzes each piece of customer feedback with four specialist agents: sentiment, keyword extraction, categorization and urgency detection. None depends on another's output, and the result must arrive quickly. A final agent merges the four outputs. Which pattern fits, and what trade-off does it bring?
+A: A parallel pattern that fans out to the four agents at once, at the cost of more tokens and merge logic
+B: A sequential pattern that runs the four agents in a row, at the cost of more tokens and merge logic
+C: A loop pattern that repeats the four agents until they agree, at the cost of a risk of infinite loops
+D: A coordinator pattern that picks one specialist per request, at the cost of an extra routing model call
+K: A
+G: ## Parallel (concurrent) pattern
+In the **parallel** pattern, several specialized sub-agents work on a task **independently at the same time**, and their outputs are synthesized into one response. Routing is predefined logic, not a model decision. Google's documented example is this feedback analysis: sentiment, keyword extraction, categorization and urgency detection run concurrently, and a final agent gathers the four outputs.
+## Trade-offs
+- **Lower overall latency** than running the same agents one after another.
+- **Higher immediate resource use and token consumption**, so higher cost.
+- The **gather step needs logic to reconcile potentially conflicting results**, adding development and maintenance effort.
+W: Parallel pattern: the four analyses are independent, so running them concurrently cuts latency; the price is higher token use and a synthesis step that must reconcile their outputs.
+X: B=Sequential: running independent analyses one after another adds their latencies together, and the stated trade-off belongs to the parallel pattern.
+C=Loop: loops serve iterative refinement until a condition is met; the four analyses need one pass, not repetition.
+D=Coordinator: picking a single specialist would drop three of the four required analyses for every piece of feedback.
+T: Run independent sub-tasks with the parallel pattern for lower latency, accepting higher token cost and merge logic.
+V: Agent Development Kit (ADK)
+
+@ GCP-PAA D3 T3.3 advanced troubleshooting
+S: A marketing team uses a loop of a writer agent and a reviewer agent that repeats until the reviewer stores approved in session state. Some drafts are never approved, the loop keeps running and inference costs spike. Which TWO changes are recommended safeguards for this pattern? (Select TWO)
+A: Add a maximum number of iterations as an exit condition so the loop stops even if approval never comes
+B: Define a measurable quality threshold the reviewer checks, so a draft that meets it ends the loop
+C: Replace the reviewer with a parallel pattern so that several reviewers approve drafts at the same time
+D: Move the approval flag from session state into Memory Bank so the loop can read it across sessions
+E: Raise the model's output token limit so the writer produces longer drafts that the reviewer will accept
+K: A,B
+G: ## Loop pattern risk
+The **loop** pattern repeats a sequence of sub-agents until an exit condition is met. Its primary trade-off is the **risk of an infinite loop**: if the termination condition is poorly defined, or the sub-agents never produce the state required to stop, the loop can run indefinitely, causing **excessive cost, high resource use and hangs**.
+## Exit conditions
+The documented conditions are:
+- a **maximum number of iterations**, which guarantees termination;
+- a **custom state**, such as a predefined **quality threshold** that the output must meet.
+The iterative refinement pattern uses both: it continues until the output meets the quality threshold **or** reaches the maximum number of iterations.
+## Example
+Stop when the reviewer's score is at least 8 of 10 or after three rounds, whichever comes first; route drafts that hit the cap to a human editor.
+W: A=Maximum iterations: a hard cap guarantees termination and bounds cost even when the reviewer never approves.
+B=Measurable quality threshold: a clear, checkable criterion makes the custom-state exit condition reachable instead of depending on vague approval.
+X: C=Parallel reviewers: concurrent reviewers do not add an exit condition, and they increase token use per round.
+D=Memory Bank for the flag: where the flag is stored does not change whether it is ever set; session state is the right place for in-loop state.
+E=Larger output limit: longer drafts do not make approval more likely and raise cost per iteration.
+T: Every loop needs a reachable exit condition: a quality threshold plus a maximum iteration cap.
+V: Agent Development Kit (ADK)
+
+@ GCP-PAA D3 T3.3 applied use-case
+S: A developer-platform team uses an agent to generate infrastructure scripts. Before any script reaches the deployment pipeline, it must be checked for security issues and must pass the unit tests, and failing scripts go back with comments for revision. Which pattern fits?
+A: A review and critique pattern in which a critic agent checks each script and returns it with feedback when it fails
+B: A parallel pattern in which several generator agents write scripts at once and the shortest script is selected
+C: A swarm pattern in which a dispatcher hands each script to whichever agent volunteers to deploy it to production
+D: A sequential pattern in which the generator's script goes straight to deployment, followed by a security scan
+K: A
+G: ## Review and critique (generator and critic)
+The **review and critique** pattern uses two specialized agents, usually in a sequential workflow:
+- a **generator** creates the output (for example code or a summary);
+- a **critic** evaluates it against predefined criteria (factual accuracy, formatting rules, safety guidelines, security checks, unit tests) and **approves, rejects, or returns it with feedback** for revision.
+It is an implementation of the loop pattern. Google's example is a code generation workflow where the critic acts as a **security auditor** that scans for vulnerabilities and checks unit tests before the code is approved.
+## Trade-off
+Higher quality and reliability, paid for with at least one extra model call per output and more latency and cost with each revision round.
+W: Review and critique: a critic checks every script against security and test criteria before it is released and sends failures back with feedback, which is exactly the requirement.
+X: B=Parallel generators: producing several scripts at once does not verify any of them, and length is not a security criterion.
+C=Swarm: a swarm handles open-ended collaboration and has no defined quality gate before deployment.
+D=Scan after deployment: checking after the script reaches the pipeline violates the rule that scripts must be verified before release.
+T: Use the review and critique pattern when outputs must meet strict criteria before they are used downstream.
+V: Agent Development Kit (ADK)
+
+@ GCP-PAA D3 T3.3 applied comparison
+S: A telecom customer-service agent receives requests that may be about order status, a product return or a refund, phrased in many ways. Each type needs a different specialist agent, and only one is needed per request. What distinguishes the pattern that fits this from the parallel pattern?
+A: The coordinator pattern uses a model to decide at runtime which specialist gets each request
+B: The coordinator pattern sends every request to all specialists at once and merges the results
+C: The coordinator pattern runs specialists in a fixed order, with no model call needed for routing
+D: The coordinator pattern lets every specialist talk directly to all others without any central agent
+K: A
+G: ## Coordinator pattern
+A central **coordinator** agent analyzes the request, decomposes it if needed and dispatches each sub-task to a specialized agent. Its distinction is the **use of an AI model to orchestrate and dynamically route tasks**. The parallel pattern, by contrast, relies on a **hard-coded workflow** that sends work to every sub-agent at once without model orchestration.
+Google's example is this one: a customer service coordinator decides whether a request is about order status, a return or a refund and routes it to the matching specialist.
+## Trade-offs
+- More flexible than predefined workflows; handles varied input.
+- More model calls than a single agent, so more tokens, cost and latency.
+W: Model-driven routing: the coordinator uses a model to classify each request and send it to the one matching specialist, which a hard-coded parallel fan-out cannot do.
+X: B=Fan-out to all: sending every request to every specialist and merging describes the parallel pattern.
+C=Fixed order without routing: a predefined order with no model call is the sequential pattern.
+D=All-to-all without a center: direct communication among all agents describes the swarm pattern.
+T: The coordinator pattern uses a model to route each request dynamically; the parallel pattern fans out by fixed logic.
+V: Agent Development Kit (ADK)
+
+@ GCP-PAA D3 T3.3 advanced tradeoff
+S: A consulting firm wants an agent system that turns open-ended client questions into research reports. A root agent must break each goal into gathering, analysis and writing work, and those agents may break their work down further before worker agents execute it. The firm can accept slower and more expensive responses. Which trade-off must the architect plan for with this design?
+A: Many layers of delegation add model calls, latency and cost, and make the system harder to design and debug
+B: The design cannot adapt to new questions because every sub-task and its order must be hard-coded in advance
+C: The design removes the need for any exit condition, because worker agents always return results to their parents
+D: The design lowers the number of model calls compared with a single agent, because each layer handles less context
+K: A
+G: ## Hierarchical task decomposition
+The **hierarchical task decomposition** pattern is an implementation of the coordinator pattern with **multiple levels**:
+- a root agent decomposes a complex task into smaller sub-tasks and delegates them to sub-agents;
+- sub-agents may decompose further, until worker agents at the lowest level execute directly.
+It suits **ambiguous, open-ended problems that need multi-step reasoning**, such as research, planning and synthesis, and can produce more comprehensive, higher-quality results.
+## Trade-offs
+- **Considerable architectural complexity**: harder to design, debug and maintain.
+- **Many model calls** across layers, which **significantly increases latency and cost** compared with other patterns.
+W: Delegation overhead: every level reasons and delegates through model calls, so the hierarchy raises latency, cost and debugging effort, the documented price of its quality.
+X: B=Hard-coded sub-tasks: decomposition is done by the root and intermediate agents at runtime, which is why the pattern handles open-ended questions.
+C=No exit conditions: multi-level agents can still fail or stall; removing safeguards is not a property of the pattern.
+D=Fewer model calls: the pattern produces more model calls than simpler patterns, not fewer.
+T: Hierarchical decomposition fits open-ended research but costs the most in model calls, latency and complexity among coordinator-style patterns.
+V: Agent Development Kit (ADK)
+
+@ GCP-PAA D3 T3.3 advanced tradeoff
+S: A product team wants a market-research agent, an engineering agent and a financial-modeling agent to debate a new product's features and costs and converge on one specification. A dispatcher agent routes the user's request to the first agent, and any agent may hand work to any other. Which TWO design requirements does this swarm pattern impose? (Select TWO)
+A: An explicit exit condition, such as a maximum number of iterations, a time limit or reaching consensus
+B: Logic that manages the all-to-all communication and controls the iterations to keep cost and latency in check
+C: A strict linear order of agents fixed in advance, so that the debate always ends with the financial agent
+D: A central coordinator agent that uses a model to plan every step and approve each hand-off between agents
+E: A single shared system prompt for all three agents, so they stop disagreeing and converge faster on a design
+K: A,B
+G: ## Swarm pattern
+In a **swarm**, a dispatcher routes the request to a collaborative group of specialized agents, and **each agent can communicate with every other agent**, sharing findings, critiquing proposals and handing off work. It suits ambiguous problems that benefit from **debate and iterative refinement**, such as product design.
+## What it requires
+- It **lacks a central supervisor**: the dispatcher facilitates communication but does not orchestrate the workflow.
+- You must define an **explicit exit condition**, such as a maximum number of iterations, a time limit or a goal like consensus, or the swarm may loop unproductively or fail to converge.
+- It is the **most complex and costly** multi-agent pattern: you need sophisticated logic to manage inter-agent communication, control the iterative workflow and handle significant cost and latency.
+W: A=Explicit exit condition: without a central supervisor, an iteration cap, time limit or consensus goal is what makes the swarm stop and return a result.
+B=Communication and iteration control: the all-to-all, multi-turn debate needs deliberate logic to manage messages and bound the iterations that drive cost and latency.
+X: C=Fixed linear order: a predefined order describes the sequential pattern and removes the free hand-offs that make a swarm useful.
+D=Central planning coordinator: a model-driven coordinator describes the coordinator pattern; a swarm's dispatcher does not orchestrate.
+E=One shared prompt: the value of a swarm comes from distinct specialist perspectives; merging them into one prompt defeats the purpose.
+T: A swarm needs an explicit exit condition and deliberate control of all-to-all communication, because no central agent keeps it on track.
+V: Agent Development Kit (ADK)
+
+@ GCP-PAA D3 T3.3 advanced tradeoff
+S: A startup is building its first agent: a support assistant that looks up orders in a database and calls a shipping API. An engineer proposes five specialist agents under a coordinator from day one to make the system modular. The team has not yet tuned prompts or tool definitions. What does Google's design guidance recommend?
+A: Start with a single agent, refine its prompt, logic and tool definitions, and move to multiple agents only when it struggles
+B: Start with the coordinator and five specialists, because multi-agent systems always outperform a single agent on such tasks
+C: Start without any agent, because a task that queries a database and calls an API can always be done in one model call
+D: Start with a swarm of agents, because agents that debate each other find the best tool calls without prompt tuning
+K: A
+G: ## Start simple
+Google's agent design guidance recommends that teams **early in agent development start with a single agent**. A single agent uses a model, a defined set of tools and a comprehensive system prompt, and it is ideal for tasks that need multiple steps and external data, such as a support agent that queries an order database.
+Starting simple lets the team **focus on refining core logic, prompts and tool definitions** before adding architectural components.
+## When to move to multiple agents
+A single agent can degrade as tools and task complexity grow: higher latency, wrong tool selection or use, failed tasks. Techniques such as ReAct may help; when the workflow has **several distinct responsibilities**, a multi-agent system that delegates skills to specialists can improve resilience and performance, at the cost of more model calls.
+W: Single agent first: the task is a modest multi-step tool workflow, and tuning one agent's prompt and tools is the recommended path before adding multi-agent complexity.
+X: B=Coordinator from day one: a coordinator adds model calls, cost and latency, and multi-agent designs are not always better; they help once distinct responsibilities overload one agent.
+C=No agent: summarizing or classifying in one call can be non-agentic, but looking up orders and calling an API in a multi-step flow needs tool use.
+D=Swarm: the swarm is the most complex and costly pattern and does not replace prompt and tool tuning.
+T: Begin with a well-tuned single agent and move to multi-agent patterns only when distinct responsibilities overload it.
+V: Agent Development Kit (ADK)
+
+@ GCP-PAA D3 T3.3 advanced comparison
+S: A logistics team builds an ADK application whose control flow is fully known: it validates a shipment, branches with if and else on the carrier type, retries a rate lookup in a while loop, and runs two pricing calls concurrently. The team wants to write this with ordinary programming constructs, pass typed outputs between steps, and have each child step checkpointed automatically. Which ADK workflow type fits best?
+A: Dynamic workflows that express the logic imperatively with standard control flow while ADK tracks and checkpoints each child node
+B: Collaborative coordination workflows in which a coordinator model decides which sub-agent runs next for each new shipment
+C: Graph-based workflows in which the team draws every branch and retry as declarative nodes and edges, with no imperative code
+D: A single LLM agent with all tools attached that is told in its system instruction to follow the branching and retry rules
+K: A
+G: ## ADK workflow types
+ADK composes agents, tools and deterministic code functions into structured workflows of three kinds:
+- **Graph-based workflows**: application logic as a **declarative graph** of execution nodes and edges, routing data between agents, tools, functions and nested workflows.
+- **Dynamic workflows**: logic written **imperatively** with standard programming constructs (`if`/`else`, `while` and `for` loops, concurrent task execution). Typed outputs pass directly between node calls, and **ADK automatically tracks and checkpoints each child node execution**.
+- **Collaborative coordination workflows**: a coordinator agent uses a model to interpret the request and **dynamically delegate** sub-tasks to specialized sub-agents; ADK generates delegation tools for each declared sub-agent.
+## Choosing
+Known control flow written as code points to dynamic workflows; a flow better modeled as a diagram points to graph-based workflows; open-ended routing that needs model judgment points to collaborative coordination.
+W: Dynamic workflows: they express known branching, loops and concurrency with ordinary code, pass typed outputs between nodes and checkpoint each child node automatically, matching every stated requirement.
+X: B=Collaborative coordination: model-driven routing adds model calls and unpredictability to a flow whose decisions are already fully known.
+C=Graph-based workflows: a declarative graph can express the flow, but the team specifically wants ordinary programming constructs rather than nodes and edges.
+D=Single agent with instructions: asking a model to follow branching and retry rules makes deterministic logic probabilistic and harder to test.
+T: In ADK, use dynamic workflows for known control flow written as code, graph-based workflows for declarative graphs and collaborative coordination for model-driven delegation.
+V: Agent Development Kit (ADK)
+
+@ GCP-PAA D3 T3.3 applied definition
+S: A developer declares a coordinator agent in ADK with three specialized sub-agents and uses collaborative coordination. The developer asks how the coordinator actually hands a sub-task to a sub-agent at runtime. What is the correct description?
+A: ADK generates a delegation tool for each declared sub-agent, and the coordinator's model calls it to route the task
+B: ADK runs every declared sub-agent on each request in parallel and passes all three outputs back to the coordinator
+C: ADK sends each request to the sub-agents in the order they were declared until one of them returns a final answer
+D: ADK requires the developer to register each sub-agent in Agent Registry before the coordinator can delegate to it
+K: A
+G: ## Collaborative coordination in ADK
+In a **collaborative coordination workflow**, the workflow logic is a multi-agent team. A **coordinator agent uses an AI model** to interpret the request, decompose the problem and **dynamically delegate** sub-tasks to specialized sub-agents.
+To make that delegation possible, **ADK automatically generates delegation tools for each declared sub-agent**, so the coordinator routes tasks at runtime the same way it calls any other tool.
+## Contrast
+- Running all sub-agents at once is the parallel pattern.
+- Trying sub-agents in declared order is a fixed sequence.
+- Agent Registry helps discover **remote** agents owned by other teams; local sub-agents declared in code do not need registration to be delegated to.
+W: Generated delegation tools: ADK creates one delegation tool per declared sub-agent, and the coordinator's model chooses which to call, which is how runtime routing works.
+X: B=All sub-agents in parallel: that is a parallel workflow with predefined fan-out, not model-driven delegation.
+C=Declared order: trying sub-agents in sequence is fixed logic, not the coordinator's dynamic choice.
+D=Registry first: registry discovery suits remote agents from other teams; sub-agents declared in the same ADK application are delegated to directly.
+T: In ADK collaborative coordination, the coordinator delegates through auto-generated tools, one per declared sub-agent.
+V: Agent Development Kit (ADK)
+
+@ GCP-PAA D3 T3.3 expert use-case
+S: A lender redesigns its mortgage pre-approval agents. Every application follows the same steps: an intake agent extracts fields from uploaded documents, then three checks run (credit history, fraud screening and income verification). Each check takes about 20 seconds, needs only the extracted fields and never depends on another check. The end-to-end budget is 45 seconds of agent time. Finally, a summary for the underwriter must satisfy a fixed format and disclosure checklist, and at most two revision rounds are allowed. Finance rejects designs that add model calls only to decide routing. Which design meets every constraint?
+A: A sequential pipeline of intake, then a parallel stage for the three checks, then a generator and critic loop capped at two rounds
+B: A coordinator agent whose model decides per application which checks to run next, followed by a swarm that debates the summary
+C: A sequential pipeline that runs intake, credit, fraud and income one after another, followed by a single unchecked summary agent
+D: A hierarchical root agent that plans the checks for each application, delegates them to workers, and reviews the summary itself
+K: A
+G: ## Combine patterns to match the constraints
+Real workflows often nest patterns. Read each constraint against the documented trade-offs:
+- **Fixed order of stages** and **no model calls just for routing** point to a **sequential** structure (predefined order, lower cost and latency than model-orchestrated routing).
+- **Three independent checks** of about 20 seconds each: run one after another they take about 60 seconds, which breaks the 45-second budget. A **parallel** stage runs them concurrently (about 20 seconds), with predefined fan-out and a gather step.
+- **Summary must meet a checklist** with **at most two revisions**: a **review and critique** loop (generator plus critic against fixed criteria) with a **maximum of two iterations** as the exit condition.
+## Working the budget
+Intake plus parallel checks plus a short critique loop stays inside 45 seconds; the all-sequential version spends about 60 seconds on checks alone.
+W: Sequential with parallel stage and capped critique: fixed stages need no routing model calls, the concurrent checks fit the time budget, and a critic loop capped at two rounds enforces the checklist.
+X: B=Coordinator plus swarm: the coordinator adds routing model calls that finance rejects, and a swarm is the costliest pattern and has no fixed checklist gate.
+C=All-sequential with no critic: running the checks in a row takes about 60 seconds, over budget, and an unchecked summary ignores the checklist requirement.
+D=Hierarchical root agent: planning a fixed process per application adds layers of model calls and latency, and a root agent reviewing its own summary is not a defined critique loop.
+T: Map each constraint to a pattern: fixed stages to sequential, independent slow steps to parallel, quality gates to a capped critique loop.
+V: Agent Development Kit (ADK)
+
+@ GCP-PAA D3 T3.3 expert use-case
+S: An intake agent and a pricing agent both run on Agent Runtime with Agent Identity in the same organization. The intake agent must look up the pricing agent's endpoint in Agent Registry at runtime and then query it. Security requires that the intake agent can invoke only the pricing agent and no other agent, and that no agent identity in the organization can create, update or delete agents on Agent Runtime even if someone later grants a broad role by mistake. Which set of controls meets these requirements?
+A: Registry viewer for the intake agent, a custom role with only query and get bound on the pricing agent, and an IAM deny policy on agent create, update and delete for all agent identities
+B: Agent Platform User for the intake agent on the project, plus an IAM allow policy that grants all agent identities the read-only Agent Platform Viewer role across the organization
+C: Agent Registry API Editor for the intake agent so it can resolve and call registered agents, plus a system instruction forbidding changes to any other agent on Agent Runtime
+D: A shared service account for both agents with the Agent Platform User role on the project, plus a Principal Access Boundary that lists every project in the organization
+K: A
+G: ## Least privilege between agents
+When one agent calls another hosted on Agent Runtime, the calling agent's identity needs two things:
+- **Discovery**: Agent Registry API Viewer (`roles/agentregistry.viewer`) on the project or registry resource, to look up the target's endpoint at runtime.
+- **Invocation**: permission on the **target agent's resource**. The Agent Runtime guidance says not to grant project-wide permissions for agent-to-agent calls; instead create a **custom role with only `aiplatform.reasoningEngines.query` and `aiplatform.reasoningEngines.get`** and bind it to the target agent's resource for the calling agent's principal.
+## Guardrail against management actions
+To stop agent identities from performing sensitive management operations on other agents, add an **IAM deny policy** for `reasoningEngines.create`, `.delete` and `.update` with denied principals such as `principalSet://agents.global.org-ORG_ID.system.id.goog/*`. Deny policies are evaluated before allow policies, so a mistaken broad grant later cannot override them.
+## Why not project-wide roles
+A project-level Agent Platform User binding would let the intake agent query every agent in the project, failing the "only the pricing agent" rule.
+W: Viewer, resource-bound custom role and deny policy: the viewer role covers discovery, the query-and-get custom role on the pricing agent's resource limits invocation to that one agent, and the org-wide deny policy blocks agent management even after a later broad grant.
+X: B=Project-wide Agent Platform User: it lets the intake agent query every agent in the project, and a viewer role grant does nothing to block future create, update or delete grants.
+C=Registry editor plus instruction: registry roles manage catalog entries rather than authorize calls to the agent, and a system instruction is not an enforceable control against management actions.
+D=Shared service account with PAB: a shared principal removes per-agent least privilege, and a boundary covering every project still allows calls to all agents and management actions.
+T: For agent-to-agent calls, combine registry viewer, a query-only custom role on the target agent and an org-wide deny policy on agent management for agent identities.
+V: Agent Identity, Agent Runtime, Agent Registry, IAM
+
+@ GCP-PAA D3 T3.3 applied use-case
+S: A warehouse robot agent must move from a dock to a storage bay while new obstacles appear. It must reason about the next step, act, observe the result and update its plan until it arrives, and engineers want a transcript of its reasoning for debugging. Cost must stay below a multi-agent system. Which pattern fits?
+A: A single agent using the ReAct pattern, looping through thought, action and observation until it reaches the goal
+B: A sequential multi-agent pipeline that computes the whole route once and executes it without new observations
+C: A parallel multi-agent pattern that plans several routes at once and picks one before the robot starts moving
+D: A hierarchical multi-agent pattern in which a root agent assigns each path segment to a separate worker agent
+K: A
+G: ## ReAct (reason and act)
+In the **ReAct** pattern the agent works in an iterative loop:
+- **Thought**: the model reasons about the task and decides what to do next.
+- **Action**: if not done, it selects a tool and acts; if done, it formulates the final answer and ends the loop.
+- **Observation**: it receives the tool output and saves relevant information, so later steps build on it.
+The loop ends when the goal is reached, a maximum number of iterations is hit or an error stops progress. Google's example is a robotics agent moving from an initial state to a goal state while avoiding new obstacles.
+## Trade-offs
+- A single ReAct agent is **simpler and more cost-effective** than a multi-agent system, and model thinking gives a **reasoning transcript** for debugging.
+- The loop raises end-to-end latency, quality depends on the model's reasoning, and an error from a tool in one observation can **propagate** to the final answer.
+W: ReAct single agent: the thought, action and observation loop replans after every observation, gives a reasoning transcript and costs less than a multi-agent system.
+X: B=Sequential precomputed route: a fixed pipeline cannot react to obstacles that appear after the route is planned.
+C=Parallel route planning: several plans made up front still ignore new observations once the robot moves.
+D=Hierarchical delegation: multiple layers of agents add model calls and cost, breaking the budget constraint, for a task one adaptive agent can handle.
+T: Use a single ReAct agent for dynamic tasks that need continuous replanning from observations at lower cost than multi-agent designs.
+V: Agent Development Kit (ADK)

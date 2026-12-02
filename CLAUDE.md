@@ -25,7 +25,7 @@ Palantir exams publish a percent pass mark (`passingPct`) and no domain weights 
 **Before any `AZ-*` or `AI-*` (Microsoft Azure) work read `tools/qgen/AZURE.md`** (for AI-901/AI-103 also
 `tools/qgen/AZURE-status.md`); facts are checked on learn.microsoft.com only.
 **Before any `GCP-*` (Google Cloud) work read `tools/qgen/GCP.md`**; facts are checked on docs.cloud.google.com and the
-exam guide only.
+exam guide only (GCP-PAA also allows the official ADK/A2A/MCP/Antigravity hosts listed in GCP.md, owner 2026-12-02).
 **Before any `DBX-*` (Databricks) work read `tools/qgen/DATABRICKS.md`**; facts are checked on docs.databricks.com and the exam guide only.
 **Before any `TF-*` (HashiCorp Terraform) work read `tools/qgen/TERRAFORM.md`**; facts are checked on developer.hashicorp.com only.
 **Before any `VLT-*` (HashiCorp Vault) work read `tools/qgen/VAULT.md`**; facts are checked on developer.hashicorp.com only.
