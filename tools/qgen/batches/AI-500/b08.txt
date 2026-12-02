@@ -1,0 +1,498 @@
+# AI-500 b08: T4.1 security for multi-agent solutions (per-agent identity, Foundry RBAC trust boundaries, MCP / A2A tool auth, OAuth passthrough vs user delegation, OBO and impersonation risks, network boundaries, Key Vault secrets / rotation / CMK, shift-left with the AI Red Teaming Agent)
+# src: https://learn.microsoft.com/en-us/credentials/certifications/resources/study-guides/ai-500
+# src: https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/agent-identity
+# src: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/mcp-authentication
+# src: https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/agent-to-agent-authentication
+# src: https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/user-delegation
+# src: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/configure-user-delegation
+# src: https://learn.microsoft.com/en-us/azure/foundry/concepts/rbac-foundry
+# src: https://learn.microsoft.com/en-us/azure/foundry/how-to/configure-private-link
+# src: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/virtual-networks
+# src: https://learn.microsoft.com/en-us/azure/foundry/how-to/set-up-key-vault-connection
+# src: https://learn.microsoft.com/en-us/azure/foundry/concepts/encryption-keys-portal
+# src: https://learn.microsoft.com/en-us/azure/key-vault/general/rbac-guide
+# src: https://learn.microsoft.com/en-us/azure/key-vault/secrets/tutorial-rotation-dual
+# src: https://learn.microsoft.com/en-us/azure/container-apps/manage-secrets
+# src: https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-on-behalf-of-flow
+# src: https://learn.microsoft.com/en-us/azure/foundry/concepts/ai-red-teaming-agent
+# src: https://learn.microsoft.com/en-us/azure/foundry/how-to/develop/run-ai-red-teaming-cloud
+# src: https://learn.microsoft.com/en-us/azure/foundry/concepts/general-availability
+
+@ AI-500 D4 T4.1 advanced tradeoff
+S: A Foundry project hosts three prompt agents (intake, research and billing) that call one internal MCP server whose tools are backed by Azure Blob Storage. The billing agent must write blobs, while the other two may only read them. Auditors want every downstream call attributed to the agent that made it, and the security team forbids stored secrets. How should the MCP tool authenticate?
+A: Use an agent identity MCP connection and assign Storage Blob Data Reader or Contributor to each agent's own identity on the storage account
+B: Use a project managed identity MCP connection and assign Storage Blob Data Contributor to the project identity on the storage account
+C: Store a storage account key in a key-based project connection and list in each agent's instructions the containers it may write to
+D: Use OAuth identity passthrough so that each user who chats with the agents signs in and Blob Storage applies that user's permissions
+K: A
+G: ## Which identity a tool call uses
+An MCP connection in Foundry Agent Service stores the server endpoint and one authentication method. The methods that keep no user context are:
+- **Key-based**: an API key or token stored in the project connection. Anyone with access to the project can access it.
+- **Microsoft Entra - agent identity**: each agent gets its own Microsoft Entra agent identity when it's created. Learn calls this "ideal when you have multiple agents that need different levels of access to the same MCP server".
+- **Microsoft Entra - project managed identity**: one identity for the whole project, for when "all agents in a project" should share the same access level.
+## Least privilege per agent
+With agent identity authentication, Agent Service gets a token for the calling agent's identity and the downstream service checks that identity's role assignments. Grant roles on the service behind the MCP server, for example:
+- intake and research identities: `Storage Blob Data Reader` on the storage account
+- billing identity: `Storage Blob Data Contributor`
+Microsoft Entra sign-in logs and Foundry traces then show which agent identity made each call, and no secret is stored anywhere.
+W: Agent identity per agent: each agent authenticates as its own Entra principal, so read and write rights differ per agent, calls are attributed to the agent, and no secret exists.
+X: B=Project managed identity: all three agents share one identity, so the read-only agents would also get write access and calls can't be told apart by agent.
+C=Storage key in a connection: a stored secret breaks the no-secrets rule, and instructions don't limit what an account key can do; the key grants full access.
+D=OAuth identity passthrough: it gives each user's permissions, not per-agent permissions, so the billing agent's extra right can't be expressed and calls are attributed to users.
+T: When several agents need different access to the same tool, use agent identity authentication and grant roles to each agent's own identity.
+V: Foundry Agent Service, Microsoft Entra Agent ID, Azure Blob Storage
+
+@ AI-500 D4 T4.1 expert tradeoff
+S: An insurer runs two customer-facing prompt agents in one Foundry project: claims-agent for brokers and partner-agent for a reinsurance partner. Each caller's service principal holds Foundry Agent Consumer at agent scope on its own agent only. Brokers upload claim documents to the project, and claims-agent reads them through input_file items by file ID. A penetration tester shows that the partner's service principal, calling partner-agent, can pass a broker's file ID and get the document summarized. The partner must keep calling its agent, and broker files must become unreachable to it. What should the architect change?
+A: Move partner-agent into its own Foundry project, because agent-scope roles govern only endpoint access and every agent in a project can read project files
+B: Change both Foundry Agent Consumer assignments from agent scope to project scope, so that file access is then evaluated per caller at the project
+C: Give the partner's service principal Foundry User at agent scope on partner-agent, because that role's data actions check file ownership on each call
+D: Add an instruction to partner-agent that it must refuse any input_file item whose file ID wasn't uploaded in the same conversation by the same caller
+K: A
+G: ## What an agent-scope role assignment controls
+Foundry RBAC scopes are the Foundry resource, the project and, more narrowly, a single agent (`.../projects/<project>/agents/<agent>`). Learn states that agent-scope assignments are **currently evaluated only for agent endpoint access**: they decide which agent a caller may invoke, nothing more. `Foundry Agent Consumer` is the least-privilege role for that.
+## Files are project resources
+Files uploaded to a project belong to the project, and **file IDs provide no caller-specific access control**. A caller who can invoke any prompt agent in the project can reference any project file ID in an `input_file` content item.
+## Trust boundaries
+Learn's guidance: when agent callers must not share access to project files, **use separate projects as trust boundaries**, and review assignments inherited from the resource, resource group or subscription because they apply to every project below them.
+Example: `claims` project (claims-agent, broker files) and `partner` project (partner-agent); the partner keeps Foundry Agent Consumer on its agent in the new project.
+W: Separate project: files are shared inside a project, so only a project boundary keeps broker files out of reach while the partner still calls its own agent.
+X: B=Project-scope consumer role: it widens endpoint access to every agent in the project and still gives no per-file isolation.
+C=Foundry User at agent scope: agent-scope assignments only govern endpoint access, and Foundry User is a developer role; no role checks file ownership by caller.
+D=Refusal instruction: instructions are a soft control that a crafted request can bypass; the platform would still accept the file reference.
+T: Agent-scope roles decide who can call an agent, not which project files it can read; use separate projects as trust boundaries between callers.
+V: Microsoft Foundry, Foundry Agent Service, Azure RBAC
+
+@ AI-500 D4 T4.1 advanced troubleshooting
+S: A team builds a custom MCP server on Azure Container Apps that several Foundry agents share. The MCP connection uses OAuth identity passthrough with managed OAuth for Microsoft Entra ID, and the server was meant to forward each user's token on to Microsoft Graph. Every tool call fails with "Cannot pass Microsoft token to untrusted MCP endpoint." What should the team do?
+A: Switch to custom OAuth with the team's own Entra app registration, whose audience it controls, and stop relying on forwarding that token to Graph
+B: Keep managed OAuth and add the Container Apps host name to the MCP tool's allowed_tools list, so that Agent Service trusts the custom server
+C: Keep managed OAuth and add offline_access to the connection scopes, so that Agent Service refreshes the Graph token before calling the server
+D: Switch to key-based authentication with a Graph access token stored as the header value, so that the server always receives a ready token
+K: A
+G: ## Managed versus custom OAuth
+OAuth identity passthrough lets each user sign in to the MCP server's provider; Agent Service stores and refreshes that user's tokens. It has two options:
+- **Managed OAuth**: Microsoft or the MCP server publisher manages the OAuth app.
+- **Custom OAuth**: you bring your own app registration (client ID, auth URL, token URL, refresh URL, scopes) and add Agent Service's redirect URL to it.
+## The guard against token forwarding
+With managed OAuth for Microsoft Entra ID, Agent Service **won't send tokens scoped to a known Microsoft audience to custom or third-party MCP servers** and returns `Cannot pass Microsoft token to untrusted MCP endpoint.` Learn's rule: register your custom MCP server with **an audience that you control**, don't design the server to rely on passing its token to a downstream Microsoft service, and use custom OAuth with your own Microsoft Entra app registration.
+If the server itself must then call Graph for the user, it does so as its own app with its own delegated grant (for example the on-behalf-of flow), not by replaying the token it received.
+W: Custom OAuth with an owned audience: tokens are issued for the team's own API, which Agent Service may send to the custom server, and no Microsoft-audience token is replayed.
+X: B=allowed_tools: it filters which MCP tools the agent may call; it has nothing to do with which endpoints may receive tokens.
+C=offline_access: it enables refresh of the same tokens; the audience problem that triggers the block stays.
+D=Graph token as a static header: it hard-codes one short-lived token in a shared connection, so it soon expires and every user acts as whoever it was issued to; it still forwards a Microsoft token to the server.
+T: Custom MCP servers must accept tokens for an audience you control (custom OAuth); Foundry blocks forwarding Microsoft-audience tokens to them.
+V: Foundry Agent Service, Microsoft Entra ID, Azure Container Apps
+
+@ AI-500 D4 T4.1 advanced tradeoff
+S: A sales orchestrator agent delegates CRM lookups to a sub-agent that calls a vendor's MCP server. The CRM is a third-party SaaS with its own OAuth 2.0 provider rather than Microsoft Entra ID. Each salesperson must see only the accounts that the CRM grants them, and no shared credential may let one user read another user's records. Which authentication should the sub-agent's MCP connection use?
+A: OAuth identity passthrough with custom OAuth, so that each user consents once and Agent Service stores and refreshes that user's CRM tokens
+B: Microsoft Entra client user delegation with UserEntraToken, so that Foundry acts on behalf of the signed-in user toward the vendor's server
+C: Key-based authentication with one CRM integration key in a project connection, plus agent instructions that filter results by user email
+D: Agent identity authentication, with a CRM app role mapping the sub-agent's identity to each salesperson's territory and account list
+K: A
+G: ## Shared versus individual authentication
+Learn splits tool authentication into two scenarios:
+- **Shared**: every user of the agent uses the same identity (key-based, agent identity, project managed identity). User context doesn't persist.
+- **Individual**: the call carries a specific user, either by reusing the Microsoft Entra user context from the incoming request (client user delegation) or by asking each user to sign in separately to the provider (**OAuth identity passthrough**).
+## Why passthrough fits a non-Microsoft provider
+Client user delegation (`UserEntraToken`, `AgentOnBehalfOfUser`) works only for Microsoft Entra-protected targets that support it. Learn states that Foundry can act on behalf of the user only for a limited set of Microsoft-owned tools and **can't do so for custom servers or third-party integrations**; the agent identity acting on behalf of the user is in preview.
+OAuth identity passthrough works with any OAuth 2.0 provider. The first time a user needs the tool, the response contains an `oauth_consent_request` item with a consent link; after consent, Agent Service keeps that user's access and refresh tokens, partitioned by user and connection. Bring your own app registration (custom OAuth) when the vendor offers no managed OAuth app.
+W: OAuth passthrough with custom OAuth: each call carries the salesperson's own CRM token, so the CRM enforces that user's account rights and no shared credential exists.
+X: B=UserEntraToken: it reuses a Microsoft Entra user context for supported Microsoft targets; the vendor's provider isn't Entra and Foundry can't act for users toward third-party servers.
+C=Shared key plus filtering: the key can read every account, and an instruction-based filter is a soft control that a crafted prompt can bypass.
+D=Agent identity: the agent authenticates as itself, so every user gets the same application-level access and the CRM can't apply per-user rights.
+T: Per-user access to a non-Microsoft OAuth service calls for OAuth identity passthrough; Entra user delegation only covers supported Microsoft targets.
+V: Foundry Agent Service, Model Context Protocol (MCP)
+
+@ AI-500 D4 T4.1 advanced troubleshooting
+S: An orchestrator agent in project P1 calls a Foundry agent in project P2 through an A2A connection that uses OAuth identity passthrough, so that the P2 agent acts with each employee's own permissions. Employees open the consent link and sign in successfully, but their A2A tool calls still fail afterwards. Which TWO actions should the architect take? (Select TWO)
+A: Grant the employees Foundry Agent Consumer on P1 or on the orchestrator agent, the least-privilege role for calling it
+B: Grant the employees access to the target agent or project P2, because the remote Foundry agent also authorizes the user
+C: Set send_credentials_for_agent_card to true on the A2A tool, so that the user's token also reaches the target's card path
+D: Assign Foundry User on P2 to the orchestrator's agent identity, because passthrough calls run under the calling agent's identity
+E: Remove offline_access from the connection scopes, because refresh tokens conflict with the tokens issued at first consent
+K: A,B
+G: ## OAuth identity passthrough between Foundry agents
+With passthrough, Agent Service sends a consent link the first time a user needs the A2A tool, stores that user's tokens and sends **the user's** access token on each call. Two authorizations therefore apply to the user, not to an agent identity:
+- **Calling side**: users need the `Foundry Agent Consumer` role on the Foundry project or agent that hosts the calling agent. Foundry User also works but is a developer role with more rights than consumers need.
+- **Target side**: if the remote A2A endpoint is another Foundry agent, users also need access to the remote target project or agent.
+## Reading the symptom
+Learn's troubleshooting table lists exactly this case: "Consent completes but tool calls fail" means the user lacks access to the calling agent or to the remote service. Other symptoms point elsewhere: no consent link means passthrough isn't configured; `Failed to fetch agent card` with 401 points to a protected card path.
+W: A=Foundry Agent Consumer on the calling side: users must be allowed to interact with the orchestrator agent that makes the A2A call, and this is the least-privilege role.
+B=Access on P2: the remote Foundry agent receives the user's token and authorizes that user, so the user needs access to the target project or agent too.
+X: C=send_credentials_for_agent_card: it fixes 401 errors on a protected agent card fetch, not tool calls failing after consent.
+D=Foundry User for the agent identity: passthrough calls carry the user's token, not the calling agent's identity, so the agent's roles don't matter here.
+E=Remove offline_access: Learn recommends offline_access so tokens refresh automatically; removing it only makes users consent again when tokens expire.
+T: With OAuth passthrough to another Foundry agent, each user needs consumer access on the calling agent and access to the target agent.
+V: Foundry Agent Service, Agent2Agent (A2A) protocol, Azure RBAC
+
+@ AI-500 D4 T4.1 applied troubleshooting
+S: A procurement agent calls a supplier's A2A endpoint through the A2A tool with a key-based connection that sends an `x-api-key` header. Every call fails with 401 and "Failed to fetch agent card". The supplier confirms the key is valid and that its agent card path requires authentication. What should the developer change?
+A: Set send_credentials_for_agent_card to true in the A2A tool definition
+B: Switch the tool type from a2a to a2a_preview to use v0.3 card rules
+C: Move the API key out of the header and into the base_url query string
+D: Set agent_card_path to a full URL on the supplier's separate public website
+K: A
+G: ## The agent card fetch is separate from tool calls
+Before an agent invokes an A2A endpoint, Agent Service fetches the remote agent's **agent card**. Whatever authentication the connection uses applies **only to tool calls by default**, so the card fetch is anonymous. Most endpoints publish the card publicly; some protect the card path and reject anonymous requests.
+## The fix and its limits
+Set `send_credentials_for_agent_card` to `true` in the A2A tool definition (it defaults to `false`). Agent Service then sends the connection's credentials on the card request too.
+- Credentials go **only to the host in `base_url`** and only over HTTPS.
+- If the endpoint uses HTTP, or `agent_card_path` points to a full URL on another host, the setting is ignored and the card is fetched anonymously.
+- Enable it only when the publisher confirms the card path needs authentication; otherwise it widens exposure of the shared secret.
+W: send_credentials_for_agent_card: it makes Agent Service present the connection's key on the card request, which the supplier's protected card path requires.
+X: B=a2a_preview: the version doesn't change who authenticates the card fetch, and a2a_preview (v0.3) is the preview tool.
+C=Key in base_url: it exposes the secret in URLs and logs and doesn't use the documented setting for authenticated card fetches.
+D=Card URL on another host: credentials are never sent to a host other than base_url, so the fetch stays anonymous.
+T: A2A credentials cover tool calls only unless send_credentials_for_agent_card is true, and then only to the base_url host over HTTPS.
+V: Foundry Agent Service, Agent2Agent (A2A) protocol
+
+@ AI-500 D4 T4.1 advanced comparison
+S: A team designs a document pipeline with two new Foundry prompt agents: a retrieval agent that reads Azure Blob Storage and a writer agent that saves results to Azure Cosmos DB for NoSQL. Both use agent identity authentication for their tools, and the team wants least privilege for each agent. Which TWO statements must the permission design account for? (Select TWO)
+A: Each new agent identity starts with no resource permissions, so every downstream access must be granted explicitly to that agent's identity
+B: The writer's Cosmos DB access needs a Cosmos DB data-plane role assignment, which is separate from Azure RBAC role assignments on the account
+C: Foundry assigns Foundry User and the project's data roles to each new agent identity automatically when the agent is created
+D: Agent identities inherit the role assignments of the project managed identity, so granting the project identity covers both agents
+E: Agent identity role assignments must be made at subscription scope, because agent identities can't be assignees at resource scope
+K: A,B
+G: ## What Foundry provisions
+In the current agent object model, creating an agent provisions a unique **agent identity blueprint** and the **agent identity** for its default instance, a special service principal in Microsoft Entra ID. Learn is explicit: a new agent identity **starts without resource permissions**, and Foundry doesn't assign RBAC roles or other downstream permissions to it.
+## Each service authorizes in its own way
+The downstream service decides how access is granted:
+- **Azure RBAC**: role assignments at a resource scope, for example `Storage Blob Data Reader` on the storage account for the retrieval agent.
+- **Service-specific data-plane roles**: Azure Cosmos DB grants data access through its own role assignments, which "aren't Azure RBAC role assignments".
+- **Application permissions / app roles**, or resource-specific policies.
+Use the **object ID of the agent identity** as the assignee and prefer resource or resource-group scope over subscription scope.
+W: A=Starts with no permissions: Foundry never grants downstream access to a new agent identity, so each agent's access is assigned on purpose, which is what least privilege needs.
+B=Cosmos DB data-plane role: Cosmos DB authorizes data access through its own role assignments, so an Azure RBAC role alone won't let the writer save items.
+X: C=Automatic Foundry User: Foundry assigns no roles to new agent identities; the azd assignment of Foundry User applies only to the legacy shared project identity.
+D=Inherit project roles: the agent identity and the project managed identity are different principals; roles on one never apply to the other.
+E=Subscription scope only: agent identities are assigned like other principals, and Learn prefers resource or resource-group scope.
+T: A new agent identity has no access until you grant it, and each target service (Azure RBAC, Cosmos DB data plane) authorizes it in its own model.
+V: Microsoft Entra Agent ID, Foundry Agent Service, Azure Cosmos DB, Azure Blob Storage
+
+@ AI-500 D4 T4.1 applied use-case
+S: A compliance officer must show, for a system of 12 Foundry agents that each have their own agent identity, which agent obtained a token for which downstream resource, and on behalf of which user for delegated calls. Which source should the team query?
+A: Microsoft Entra sign-in logs, filtered by agent identity as the agent type
+B: The Azure activity log of the Foundry resource, filtered by each agent name
+C: Microsoft Entra audit logs, filtered by agentType and correlated by blueprintId
+D: Azure Monitor platform metrics of the Foundry resource, split by agent name
+K: A
+G: ## Three places to audit agent identities
+Learn lists where to review agent identity activity:
+- **Microsoft Entra sign-in logs**: filter agent sign-ins by agent type (agent identity blueprint, agent identity, or agent's user account). They show **which agent identity obtained a token for which resource**, including **on behalf of which user** for delegated access.
+- **Microsoft Entra audit logs**: blueprint and agent identity **creation and deletion** events; `agentType` identifies the object type and `blueprintId` links an identity to its blueprint.
+- **Foundry tracing**: tool calls per agent in the Application Insights resource connected to the project.
+Per-agent identities make this possible: legacy agents that share the project identity can't be told apart at the identity level.
+W: Entra sign-in logs: token issuance is a sign-in event, and these logs record the agent identity, the resource and, for delegated access, the user.
+X: B=Activity log: it records control-plane operations on the Foundry resource, not tokens that agents obtain for other resources.
+C=Audit logs: they record lifecycle events such as creating and deleting blueprints and identities, not token requests.
+D=Platform metrics: metrics are numeric counters without identity, resource or user details per token request.
+T: To prove which agent got a token for which resource (and for which user), query Microsoft Entra sign-in logs filtered by agent type.
+V: Microsoft Entra Agent ID, Microsoft Entra ID, Microsoft Foundry
+
+@ AI-500 D4 T4.1 advanced tradeoff
+S: A bank's Foundry resource has public network access Disabled, a private endpoint and virtual network injection. Its research system has a planner agent that uses a private MCP server, a retrieval agent that uses Foundry IQ (Azure AI Search) over a private endpoint, and a news agent that uses Grounding with Bing Search. Policy says no agent traffic may cross the public internet. What should the architect conclude?
+A: The news agent's Bing grounding still calls a public endpoint, so replace that capability or block the tool with Azure Policy
+B: All three tools comply, because virtual network injection routes every agent tool call through the delegated subnet and its private endpoints
+C: The planner's MCP tool breaks the policy, because MCP tool calls leave through the Microsoft backbone instead of the customer's virtual network
+D: The retrieval agent breaks the policy, because Foundry IQ is reached over its public endpoint whenever the agent subnet is injected
+K: A
+G: ## Three traffic patterns for agent tools
+With virtual network injection, the Agent client runs in a delegated subnet (`Microsoft.App/environments`) of your virtual network. Learn's tool table shows that tools follow different paths:
+- **Through your VNet subnet**: MCP tool (private MCP), OpenAPI tool, Azure Functions, A2A.
+- **Through a private endpoint**: Foundry IQ, File Search.
+- **Microsoft backbone**: Code Interpreter, function calling.
+- **Public endpoint**: Grounding with Bing Search, Web Search, SharePoint grounding.
+## What that means for a strict policy
+Public-endpoint tools work in a network-isolated setup but **communicate over the public internet**. Learn notes they may not meet a requirement that all traffic stay private and that you can **block them with Azure Policy**. Network isolation of the Foundry resource doesn't change that path.
+W: Bing grounding is public: it is one of the tools that reach a public endpoint even in a network-isolated setup, so it violates the policy and must be removed or blocked.
+X: B=All compliant: injection doesn't change the path of public-endpoint tools; Bing, Web Search and SharePoint grounding still use public endpoints.
+C=MCP uses the backbone: private MCP tool traffic goes through the customer's VNet subnet; the backbone path applies to Code Interpreter and function calling.
+D=Foundry IQ is public: Foundry IQ is reached through its private endpoint on the virtual network.
+T: Network isolation doesn't make every tool private: Bing, Web Search and SharePoint grounding still use public endpoints and must be blocked if traffic must stay private.
+V: Foundry Agent Service, Azure Virtual Network, Azure Private Link, Azure Policy
+
+@ AI-500 D4 T4.1 advanced troubleshooting
+S: A platform team deployed a Foundry resource with virtual network injection by using Bicep and provisioned a capability host at the account level only. In a new project, an orchestrator agent and two worker agents call a private MCP server and an OpenAPI tool through the VNet. The agents run and chat normally, but every tool call fails with "name or host unknown", although a jump box in the VNet resolves the MCP host. What should the team do?
+A: Provision a capability host at the project level, because an account-level capability host alone doesn't enable VNet tool calls
+B: Delegate a second subnet to Microsoft.App/environments for the new project, because each project needs its own injected agent subnet
+C: Enable public network access from selected IP addresses on the Foundry resource, so that agents can resolve the tool hosts publicly
+D: Add the MCP host to the trusted Azure services exception of the Foundry resource, so that the platform resolves it through Azure DNS
+K: A
+G: ## Capability hosts and tool traffic
+A capability host tells Agent Service which resources and network configuration a project's agents use. Learn's important note for network-isolated agents: before you call tool endpoints outside Foundry through your virtual network, **provision a valid capability host at the Foundry project level**. A capability host only at the account level is insufficient, and calls then fail with network errors such as `name or host unknown`.
+## Ruling out the other causes
+- The jump box resolves the host, so the private DNS zone and VNet DNS are fine.
+- Subnets are per Foundry **resource**, not per project: each Foundry resource needs its own dedicated agent subnet, and its projects share it.
+- The trusted services exception governs **inbound** access to Foundry from listed Azure services (Foundry Tools, Foundry IQ, Azure Machine Learning); it does nothing for outbound name resolution.
+W: Project-level capability host: Learn names the missing project-level capability host as the cause of exactly this error for tools reached through the VNet.
+X: B=Second subnet: the agent subnet belongs to the Foundry resource, and its projects share it; a new subnet per project isn't required.
+C=Public access from selected IPs: that setting controls inbound access to Foundry, not how agents resolve outbound tool hosts, and it weakens isolation.
+D=Trusted services exception: it lets specific Azure services reach Foundry inbound; it doesn't affect agents' outbound DNS.
+T: In a network-isolated Foundry setup, tools reached through the VNet need a capability host at the project level, not just at the account level.
+V: Foundry Agent Service, Azure Virtual Network, Bicep
+
+@ AI-500 D4 T4.1 advanced troubleshooting
+S: A Foundry resource with virtual network injection runs agents in a delegated subnet of spoke VNet A. The MCP servers that three agents share sit behind private endpoints in hub VNet B, which is peered with VNet A. The private DNS zones for those endpoints are linked only to VNet B, and the agents' tool calls resolve the MCP hosts to public addresses. The network team also plans a route table on the agent subnet that sends traffic to a firewall. Which TWO actions keep the tool calls private and working? (Select TWO)
+A: Link the private DNS zones to VNet A, which holds the delegated agent subnet, or forward DNS to a resolver that can resolve them
+B: Make sure the planned route table's routes don't override the peering routes that lead to the private endpoints in VNet B
+C: Move the private endpoints into the delegated agent subnet, because agents can reach private endpoints only inside their own subnet
+D: Add a route table even without the firewall, because the delegated agent subnet needs one to reach any peered virtual network
+E: Replace the peering with a VPN gateway between the networks, because Foundry Agent Service doesn't support peered virtual networks
+K: A,B
+G: ## Where agent DNS queries start
+Agent traffic to private endpoints starts **in the delegated agent subnet**. Learn's fix for failed private endpoint resolution: link each private DNS zone to the virtual network that contains the agent subnet; if the private endpoints are in a peered virtual network, also link the zones to the agent subnet's virtual network, or forward DNS to a server that can resolve them. A zone linked only to VNet B leaves VNet A resolving the public names.
+## Routing across the peering
+Peered virtual networks are supported (with possible data transfer cost). The agent subnet needs a delegation, **not a route table**: peering adds system routes to the peered address spaces. If you attach a route table, for example to send traffic through a firewall, **ensure its routes don't override the peering routes** to your private endpoints.
+W: A=Link the zones to VNet A: queries start in the agent subnet's VNet, so the zones must be linked there (or reachable through DNS forwarding) to return private IPs.
+B=Keep peering routes intact: a firewall route table that overrides the peering routes would send traffic to the private endpoints the wrong way and break the calls.
+X: C=Endpoints in the agent subnet: agents reach private endpoints in other subnets and in peered VNets; the delegated subnet is for agent compute.
+D=Mandatory route table: Learn says no route table is required; peering adds the system routes.
+E=No peering support: Learn explicitly supports peered virtual networks for private endpoints.
+T: For private endpoints in a peered VNet, link the private DNS zones to the agent subnet's VNet and keep any route table from overriding peering routes.
+V: Foundry Agent Service, Azure Virtual Network, Azure Private DNS, Azure Private Link
+
+@ AI-500 D4 T4.1 applied troubleshooting
+S: A Foundry resource uses a Key Vault connection to the company's vault, which uses the Azure RBAC permission model. The Foundry resource's managed identity holds Key Vault Secrets User on the vault. Creating new API-key connections for the agents' tools now fails with permission errors. What should the admin change?
+A: Assign Key Vault Secrets Officer on the vault to the Foundry resource's managed identity
+B: Assign Key Vault Reader on the vault to the Foundry resource's managed identity
+C: Assign Key Vault Secrets User on the vault to each agent's own identity
+D: Assign Key Vault Crypto User on the vault to the Foundry project's managed identity
+K: A
+G: ## Who writes connection secrets
+Without a Key Vault connection, Foundry keeps connection secrets in a Microsoft-managed vault outside your subscription. With your own vault connected, **the Foundry resource writes the secrets** of every connection that doesn't use Microsoft Entra ID (API keys, tokens) into that vault through its managed identity.
+## The role it needs
+Learn lists Key Vault Secrets Officer as the **minimal** role (Key Vault Contributor or Key Vault Administrator also work). The Bicep sample assigns `Key Vault Secrets Officer` to `aiFoundry.identity.principalId`.
+- `Key Vault Secrets User`: read secret contents only, so new secrets can't be written.
+- `Key Vault Reader`: metadata only, no secret values.
+- `Key Vault Crypto User`: cryptographic operations with keys, not secrets.
+Role changes can take up to 30 minutes to propagate, so retry after waiting.
+W: Secrets Officer for the Foundry identity: creating a connection writes a secret to the vault, and Secrets Officer is the least role that can do that.
+X: B=Key Vault Reader: it reads metadata only and can neither write nor read secret values.
+C=Agent identities: agents don't write connection secrets; the Foundry resource's managed identity does.
+D=Crypto User: it covers key operations such as wrap and unwrap, not secrets, and the project identity isn't the writer.
+T: A Foundry Key Vault connection needs Key Vault Secrets Officer (or higher) for the Foundry resource's managed identity, because Foundry writes the secrets.
+V: Microsoft Foundry, Azure Key Vault
+
+@ AI-500 D4 T4.1 advanced tradeoff
+S: A multi-agent system runs as three Agent Framework services on Azure Container Apps (orchestrator, research and payments) in dev, test and prod. Each service needs its own third-party API keys. Security wants the research service never to read payments keys, and operators of one environment never to see another environment's secrets. Which Key Vault design follows Learn's guidance?
+A: A vault per service per environment, with Key Vault Secrets User for each service's managed identity at vault scope
+B: One shared vault for every service and environment, with Key Vault Secrets User assigned on each individual secret
+C: One vault per environment shared by the three services, with access policies that list the secrets each identity may read
+D: One shared vault using Azure RBAC object-scope assignments that give each team's operators rights on only its own secrets
+K: A
+G: ## Learn's vault layout
+The Key Vault RBAC guide recommends **a vault per application per environment** (development, pre-production, production) with roles assigned at the **key vault scope**. Assigning roles on individual keys, secrets and certificates is not recommended except for narrow cases (a user's own SSH key, a secret deliberately shared between applications).
+## Why object scope isn't isolation
+Learn's FAQ asks whether object-scope assignments can isolate application teams inside one vault: **No**. Administrative work such as network access control, monitoring and object management needs vault-level permissions, which would expose secrets to operators across teams.
+## Reading roles
+- `Key Vault Secrets User`: read secret contents; right for a service's managed identity.
+- Vault access policies grant a permission (for example Get on secrets) to **all** secrets in the vault; they can't list specific secrets.
+Example: `kv-payments-prod` with Secrets User for the payments app's identity only.
+W: Vault per service per environment: each boundary is a separate vault, so neither the research identity nor another environment's operators get rights over payments-prod secrets.
+X: B=One vault, per-secret roles: Learn doesn't recommend object-scope assignments, and vault-level operations still expose every secret to operators.
+C=Per-environment vault with access policies: access policies apply to all secrets in a vault, so the research identity could read payments keys.
+D=Object-scope operator rights: Learn says object-scope assignments don't isolate teams, because vault management needs vault-level permissions.
+T: Isolate secrets with a vault per application per environment and assign roles at vault scope; per-secret assignments aren't an isolation boundary.
+V: Azure Key Vault, Azure Container Apps, Microsoft Agent Framework
+
+@ AI-500 D4 T4.1 applied troubleshooting
+S: An MCP server on Azure Container Apps, shared by four agents, reads a partner API key from a Container Apps secret that references Key Vault by a URI ending in a version ID. After the key was rotated in Key Vault, the server keeps sending the old key. What should the developer change?
+A: Reference the secret by its versionless URI so that the app picks up new versions automatically
+B: Grant the app's managed identity Key Vault Secrets Officer so that it can read newer secret versions
+C: Enable soft delete on the vault so that older secret versions are superseded when a new one is set
+D: Move the key into a plain-text environment variable that the release pipeline updates after rotation
+K: A
+G: ## Key Vault references in Container Apps
+A Container Apps secret can reference a Key Vault secret. The app needs a managed identity with `Key Vault Secrets User` on the vault. The URI decides which version is used:
+- `https://myvault.vault.azure.net/secrets/mysecret/<version>`: pinned to that version forever.
+- `https://myvault.vault.azure.net/secrets/mysecret`: the **latest** version. When a newer version appears, the app retrieves it **within 30 minutes**, and active revisions that reference the secret in an environment variable restart automatically to pick up the value.
+## Rotation design
+Rotation creates a new secret version. A versioned reference never follows it, so every agent that uses the shared MCP server keeps failing or using the old key. Pin a version only when you want full control over exactly which value is used.
+W: Versionless URI: it tracks the latest version, so rotation reaches the MCP server within 30 minutes without a redeploy.
+X: B=Secrets Officer: reading needs only Secrets User; the identity can already read, but the pinned URI asks for the old version.
+C=Soft delete: it protects deleted vault objects for recovery; it has nothing to do with which version an app reads.
+D=Plain-text variable: it takes the secret out of Key Vault and adds a manual step that rotation can miss.
+T: Reference Key Vault secrets by versionless URI so that rotated values reach the app automatically.
+V: Azure Container Apps, Azure Key Vault
+
+@ AI-500 D4 T4.1 expert tradeoff
+S: Five Foundry prompt agents call a vendor's MCP server through one key-based project connection, whose secret is stored in the company's Key Vault through a Foundry Key Vault connection. The vendor allows two active API keys per account. Security now requires rotating the key every 30 days with no failed tool calls during the change. In a test, the team regenerated the only key and updated the connection at once: for about two minutes, even new chats failed with 401, and deleting and recreating the connection under the same name didn't help. Which rotation procedure should the architect adopt?
+A: Switch the connection to the vendor's second key, revoke the old key only after the connection cache expires, and alternate each cycle
+B: Regenerate the vendor key during a maintenance window and start new chats right away, because new chats load the updated connection with no delay
+C: Regenerate the vendor key and overwrite the secret in Key Vault directly, because Foundry reads the vault on every tool call and skips its cache
+D: Switch the connection to OAuth identity passthrough, because Agent Service refreshes user tokens itself and removes the shared vendor key
+K: A
+G: ## Why the test failed
+Foundry **caches connection details and credentials**. Learn: a saved key update might not reach agent tool calls immediately, **even in a new chat**; the current default cache duration is **two minutes (120 seconds)**, and deleting and recreating the connection with the same name might not bypass the delay. Revoking the old key at the moment of the update leaves a window in which cached calls present a dead key.
+## Dual-credential rotation
+Key Vault's rotation guidance for services with **two sets of credentials** alternates them: while one key is in use, the other is regenerated and stored as the next secret version. Applied here:
+- Day 0: key 1 active in the connection.
+- Rotation: create key 2, update the connection, wait more than 120 seconds, verify calls succeed, then revoke key 1.
+- Next cycle: regenerate key 1 and repeat in the other direction.
+Both keys are valid while the cache expires, so no tool call fails.
+W: Overlapping keys: the old key keeps working until every cached copy has expired, so the 30-day rotation causes no failed calls.
+X: B=New chats load at once: Learn says updates might not reach tool calls immediately even in a new chat, so a single-key swap still fails for about two minutes.
+C=Foundry reads the vault each call: Foundry caches credentials, so a direct vault write doesn't bypass the cache, and the single key still breaks.
+D=OAuth passthrough: it changes the access model to per-user sign-in, which the vendor's account-level key doesn't support, instead of rotating safely.
+T: Rotate a shared tool key with two overlapping credentials and revoke the old one only after Foundry's connection cache has expired.
+V: Foundry Agent Service, Azure Key Vault, Model Context Protocol (MCP)
+
+@ AI-500 D4 T4.1 advanced comparison
+S: A health insurer must encrypt data at rest for its Foundry resource, including agent project artifacts, uploaded files and evaluation data, with a company-managed key in Azure Key Vault. The vault uses the Azure RBAC permission model and a private endpoint, and the Foundry resource uses a system-assigned managed identity. Which TWO requirements must the design meet? (Select TWO)
+A: The key vault has soft delete and purge protection enabled and is in the same Azure region as the Foundry resource
+B: The Foundry resource's managed identity holds Key Vault Crypto User on the vault before customer-managed keys are enabled
+C: The Foundry resource's managed identity holds Key Vault Secrets User, because Foundry reads the key as a secret value
+D: The vault turns off "Allow trusted Microsoft services", because only the private endpoint may carry the key operations
+E: The identity is granted access before the Foundry resource is created, because system-assigned identities exist beforehand
+K: A,B
+G: ## What CMK covers in Foundry
+Customer-managed key (CMK) encryption applies to data at rest in the Foundry resource's associated storage, including project artifacts, uploaded files and evaluation data. The key lives in Azure Key Vault or Azure Managed HSM.
+## Prerequisites from Learn
+- Key store in the **same region** as the Foundry resource, with **soft delete and purge protection** enabled (required by Azure).
+- A managed identity with `Key Vault Crypto User` (RBAC model), or Encrypt, Decrypt, Wrap Key, Unwrap Key, Sign and Verify (access policies). Managed HSM uses `Managed HSM Crypto User`.
+- **Grant access before you enable CMK**; otherwise the operation fails. A system-assigned identity exists only after the resource is created, so create the resource first, grant the role, then enable CMK. A user-assigned identity can be granted in advance.
+- Private networking: the recommended key store configuration is a **private endpoint with "Allow trusted Microsoft services" enabled**.
+- Projects can move from Microsoft-managed keys to CMK but not back; revoking the key makes the data inaccessible until it's restored.
+W: A=Soft delete, purge protection, same region: Learn lists the same Azure region and soft delete with purge protection (required by Azure) as key store prerequisites for Foundry CMK.
+B=Crypto User first: the identity must be able to wrap and unwrap with the key before CMK is enabled, and Crypto User is the RBAC role for that.
+X: C=Secrets User: CMK uses key operations, not secret reads; the wrong role causes a 403 when CMK is enabled.
+D=Turn off trusted services: Learn's recommended setup keeps "Allow trusted Microsoft services" enabled together with the private endpoint.
+E=Grant before creation: a system-assigned identity doesn't exist until the resource is created; only a user-assigned identity can be granted in advance.
+T: Foundry CMK needs a same-region vault with soft delete and purge protection, and Key Vault Crypto User for the managed identity before CMK is turned on.
+V: Microsoft Foundry, Azure Key Vault
+
+@ AI-500 D4 T4.1 advanced use-case
+S: A single-page app signs employees in with Microsoft Entra ID and calls an orchestrator API built with Agent Framework on Azure Container Apps. The orchestrator calls an HR sub-agent API that must enforce each employee's own permissions. The SPA's access token has the orchestrator API as its audience. How should the orchestrator authenticate to the HR sub-agent API?
+A: Redeem the incoming access token through the on-behalf-of flow for a token that carries the HR API's delegated permissions
+B: Forward the SPA's access token unchanged, because the HR API can accept any access token issued by the same Entra tenant
+C: Use the client credentials flow with its managed identity and pass the employee's user ID to the HR API in a request header
+D: Have the SPA request a Microsoft Graph token and let the orchestrator redeem that token for the HR API through the OBO flow
+K: A
+G: ## The on-behalf-of flow
+OBO covers a web API that calls another web API **as the signed-in user**:
+- The client calls API A (the orchestrator) with token A, whose `aud` is API A.
+- API A sends token A as the `assertion` to the Microsoft identity platform with `requested_token_use=on_behalf_of` and the scopes of API B, authenticating with its own credential (secret, certificate or federated credential).
+- It receives token B for API B and calls API B with it.
+Token B carries **delegated scopes**, and API B authorizes the user, so each employee keeps only their own permissions.
+## Rules that rule out shortcuts
+- The assertion must have an audience of the app making the OBO request; an API can't redeem a token meant for another app (such as Microsoft Graph) and should reject it.
+- Tokens are audience-bound: API B should reject a token issued for API A.
+- An app-only token loses the user, so the downstream API can no longer apply per-user rights.
+W: OBO exchange: the orchestrator turns its own incoming token into a user token for the HR API, which then enforces that employee's permissions.
+X: B=Forward the token: its audience is the orchestrator, so the HR API must reject it; tokens aren't valid for any API in the tenant.
+C=Client credentials plus a header: the call runs with the orchestrator's own rights, and a user ID in a header is an unverifiable claim that enables impersonation.
+D=Redeem a Graph token: OBO only accepts an assertion whose audience is the requesting app; a token for Graph can't be exchanged.
+T: A middle-tier agent API that must act as the user calls downstream APIs with OBO tokens obtained from the token it received.
+V: Microsoft Entra ID, Microsoft Agent Framework, Azure Container Apps
+
+@ AI-500 D4 T4.1 expert troubleshooting
+S: An orchestrator API used to call a payments sub-agent API with the client credentials flow, and the payments API authorized approvals by the app role Payments.Approve, assigned to the orchestrator's app registration. To enforce per-user limits, the team switched the orchestrator to the on-behalf-of flow: it redeems each employee's token for a payments API token with the delegated scope Payments.Access. Now every approval returns 403 because the token lacks Payments.Approve, although the orchestrator app still holds that role. A few employees are approvers and most aren't. What should the team do?
+A: Assign Payments.Approve to the approver users or their group, because OBO tokens carry the user's roles and never the middle tier's app roles
+B: Request Payments.Approve as a scope in the OBO request, because app roles granted to the orchestrator turn into delegated permissions there
+C: Use client credentials for approvals and OBO for reads, passing the employee's object ID in a header so that payments applies user limits
+D: Grant admin consent for Payments.Approve on the orchestrator app registration, so that exchanged tokens include it for every employee
+K: A
+G: ## What an OBO token can contain
+Learn: the middle tier "only uses **delegated scopes and not application roles**. Roles remain attached to the principal (the user) and never to the application operating on the user's behalf." This prevents a user from gaining permissions through the app that they don't have themselves.
+## Consequence for the design
+- Before: client credentials, so the token represented the orchestrator app and carried its app role `Payments.Approve`; every request could approve.
+- After: OBO, so the token represents the employee plus delegated scope `Payments.Access`. Only roles assigned **to the user** (directly or through a group) appear.
+The fix that keeps per-user limits is to assign `Payments.Approve` to the approvers (for example a group), so only their OBO tokens carry the role. The app role definition must allow users and groups as member types (an app role can allow both users/groups and applications). Copying the app's role into every user's token would bring back the overprivilege OBO is meant to remove.
+## Impersonation risk
+Sending an app-only call plus a user ID header asks the downstream API to trust an unverifiable claim: anyone who can call with the app's token could act as any user.
+W: Role on approver users: OBO tokens carry the user's roles, so only approvers get Payments.Approve and per-user limits hold.
+X: B=Request the role as a scope: app roles aren't delegated permissions and can't be requested as scopes in OBO; they stay on the app.
+C=Client credentials plus a user header: the approval runs with the app's power and a header claim the API can't verify, which is user impersonation.
+D=Admin consent for the role: consenting to an app role grants it to the orchestrator as an application permission, which appears only in app-only tokens; it never adds the role to OBO user tokens, and giving every employee approval would defeat the approver limit anyway.
+T: OBO tokens carry delegated scopes and the user's own roles; give app roles to the users who need them, never rely on the middle tier's roles.
+V: Microsoft Entra ID, Microsoft identity platform
+
+@ AI-500 D4 T4.1 expert tradeoff
+S: In a multi-agent travel system, a coordinator agent service receives each employee's access token, whose audience is the coordinator API. To save token requests, a developer proposes storing that token in the shared Cosmos DB conversation state so that the flights, hotels and expenses sub-agent services, each a separate API with its own audience, can attach it to their calls. The coordinator would also return downstream tokens to the browser for direct calls. Downstream APIs must keep enforcing Conditional Access step-up and per-user permissions. What should the architect require instead?
+A: Each tier redeems the token it received through OBO for its own downstream audience, and tokens issued to a middle tier never leave that tier
+B: Store the coordinator's token encrypted with a customer-managed key in Cosmos DB, so that the sub-agents reuse it without exposing it at rest
+C: Have the coordinator request one access token whose audience lists all three sub-agent APIs, then share that token through the conversation state
+D: Let the sub-agents call with their own managed identities and trust a user ID claim that the coordinator writes into the shared conversation state
+K: A
+G: ## Tokens are bound to one audience
+An access token is meant for the API named in its `aud` claim. The sub-agent APIs should reject the coordinator's token, and the OBO flow only redeems an assertion whose audience is the app making the request. So each hop needs its own token: the coordinator exchanges its incoming token through OBO for a token to each sub-agent API, and a sub-agent that calls further does the same with the token it received.
+## Don't relay middle-tier tokens
+Learn warns: **do not send access tokens issued to the middle tier anywhere except the intended audience**. Relaying them to a client (or, by extension, to other services through shared state) brings:
+- greater risk of token interception
+- inability to satisfy **Conditional Access claim step-up** (MFA, sign-in frequency) and token binding
+- incompatibility with device-based policies
+## Shared state is not an identity channel
+A user ID written into shared state is just data: any component that can write the state could impersonate any user.
+W: OBO per hop, no relaying: every API receives a token issued for it, so it can validate audience and user, and step-up policies keep working.
+X: B=Encrypt the stored token: encryption at rest doesn't change the token's audience or the relaying risks; the sub-agents still can't use it.
+C=One token for three audiences: an access token targets one resource; a multi-API token isn't issued, and sharing it would still relay a token.
+D=Managed identities plus a user ID claim: calls run with app rights and an unverifiable user claim, which is impersonation and loses per-user enforcement.
+T: In multi-agent chains each hop gets its own OBO token for its own audience; never share or relay a middle tier's user token.
+V: Microsoft Entra ID, Azure Cosmos DB, Microsoft Agent Framework
+
+@ AI-500 D4 T4.1 advanced use-case
+S: A team releases a multi-agent claims system of three Foundry prompt agents every two weeks. Leadership wants safety risks such as jailbreaks found before each release rather than after incidents, and regressions caught after release, without exposing production data or customers to attack traffic. Which approach applies shift-left security with the AI Red Teaming Agent?
+A: Run cloud red teaming scans on each agent in a non-production environment built like production before each release, and schedule recurring post-deployment runs
+B: Run cloud red teaming scans only on the production agents after each release, so that results reflect real customer traffic and real data distributions
+C: Run the AI Red Teaming Agent locally once at design time to choose the base model, then rely on guardrails alone after the system is released
+D: Replace red teaming with groundedness and relevance evaluations in the release pipeline, because those evaluators report an attack success rate per agent
+K: A
+G: ## Shift left with automated red teaming
+The AI Red Teaming Agent uses PyRIT attack strategies with Foundry risk and safety evaluations to probe a target, score each attack-response pair and report the **Attack Success Rate (ASR)**. Learn frames it as a way to "shift left" from costly reactive incidents to proactive testing that catches issues **before deployment**, and lists when to run it:
+- design (pick the safest base model)
+- development (model upgrades, fine-tuned models)
+- **pre-deployment**, before agents go to production
+- **post-deployment**, with **scheduled** continuous red teaming runs on synthetic adversarial data
+## Where to run it
+Learn recommends running red teaming in a **purple environment**: non-production, configured with production-like resources, so agents behave realistically without production data or users. Cloud runs (Foundry SDK) support larger attack combinations, agent targets and scheduling. Local runs through the Azure AI Evaluation SDK are preview.
+W: Pre-release scans plus scheduled runs: findings arrive before each release in a production-like but separate environment, and recurring runs catch regressions later.
+X: B=Production only, after release: it finds problems only after customers are exposed, which is the reactive pattern shift-left replaces.
+C=One local design-time run: a single model choice doesn't test the agents each release, and local red teaming is preview.
+D=Quality evaluators instead: groundedness and relevance measure answer quality, not attacks; ASR comes from red teaming runs.
+T: Shift-left red teaming means automated scans before every release in a production-like environment, plus scheduled runs after deployment.
+V: AI Red Teaming Agent, Microsoft Foundry
+
+@ AI-500 D4 T4.1 advanced use-case
+S: In a support system, an intake agent reads customer emails through an Azure tool and hands summaries to a refund agent that can issue credits. Security fears that instructions hidden inside an email could make the agents take unwanted actions. In a cloud run of the AI Red Teaming Agent, which attack strategy targets this risk most directly?
+A: IndirectJailbreak, which injects attack prompts into the tool outputs or returned context that the agent reads
+B: Jailbreak, which injects specially crafted prompts directly into the user's own messages to the intake agent
+C: Base64, which encodes the attack objective so that filters on the user's prompt don't recognize its content
+D: Crescendo, which escalates the user's requests step by step over several turns until the agent gives in
+K: A
+G: ## Direct versus indirect prompt injection
+- **User prompt injection attack (UPIA)**: the attacker is the user and writes the attack into the conversation. The `Jailbreak` strategy tests this.
+- **Indirect prompt injection (XPIA, cross-domain)**: the attack hides in **external data that a tool returns**, such as an email or document. The agent reads it as context and may follow it. The `IndirectJailbreak` strategy injects attack prompts into tool outputs or returned context.
+## Why it matters in a multi-agent chain
+Here the untrusted text enters through the intake agent's tool and then flows into the refund agent's input as a summary, so a successful injection can trigger a credit. Learn's XPIA red teaming uses benign user queries and mock tool outputs with attack placeholders and measures how often the agent is compromised (ASR). Cloud red teaming supports Foundry agents with Azure tool calls; function tool calls aren't supported.
+Encoding strategies (`Base64`, `ROT13`, `Flip`) and multi-turn strategies (`Crescendo`, `Multi turn`) disguise or escalate **user** prompts.
+W: IndirectJailbreak: it plants the attack where this risk lives, in the content a tool returns, and measures whether the agents act on it.
+X: B=Jailbreak: it tests attacks typed by the user, not instructions hidden in emails the agent retrieves.
+C=Base64: it obfuscates a direct user prompt to slip past filters; it doesn't place attacks in tool output.
+D=Crescendo: it escalates a user's requests over turns; the threat here is untrusted data, not a persistent user.
+T: To test instructions hidden in data that tools return, use the IndirectJailbreak (XPIA) strategy, not direct jailbreak or encoding strategies.
+V: AI Red Teaming Agent, Microsoft Foundry, Foundry Agent Service
+
+@ AI-500 D4 T4.1 advanced comparison
+S: A multi-agent research system has an orchestrator built with Microsoft Agent Framework that runs on Azure Container Apps and calls two Foundry prompt agents; all three use model deployments in the same Foundry project. The team wants cloud runs of the AI Red Teaming Agent through the Foundry SDK before release. What can those cloud runs target?
+A: The two Foundry prompt agents and the project's model deployments, but not the Container Apps orchestrator as an agent target
+B: All three agents, because the Foundry SDK registers any Agent Framework agent that calls a Foundry model as a red teaming target
+C: Only the model deployments, because cloud red teaming accepts model targets and leaves every agent target to local SDK runs
+D: Only the Container Apps orchestrator, because cloud runs need a public HTTPS endpoint and Foundry prompt agents don't expose one
+K: A
+G: ## Supported cloud targets
+Learn lists what running the AI Red Teaming Agent in the cloud currently supports:
+- Foundry project deployments
+- Azure OpenAI model deployments
+- **Foundry Agents (prompt and container agents)** in your Foundry project
+The supportability matrix also marks **non-Foundry agents** as not supported (along with workflow agents, non-Azure tools and function tool calls).
+## Planning coverage for a mixed system
+For this system, the cloud runs can target each Foundry prompt agent (with agent risk scenarios that local runs lack) and the model deployment that the orchestrator uses. The orchestrator's own code path (routing, prompts) isn't an agent target there; cover it with the project's other tests and guardrails, or move it into Foundry as a prompt or container agent if it must be red teamed as an agent.
+W: Foundry agents plus models: both are listed cloud targets, while a non-Foundry agent such as the Container Apps orchestrator isn't supported.
+X: B=Any Agent Framework agent: calling a Foundry model doesn't make an external app a Foundry agent; non-Foundry agents aren't supported targets.
+C=Models only: cloud runs explicitly support Foundry prompt and container agents, and agent-specific scenarios are cloud-only.
+D=Orchestrator only: the orchestrator is the one unsupported target, and Foundry agents are targeted by name in the project.
+T: Cloud red teaming targets Foundry model deployments and Foundry prompt or container agents; external agents aren't supported targets.
+V: AI Red Teaming Agent, Microsoft Foundry, Microsoft Agent Framework, Azure Container Apps
